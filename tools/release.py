@@ -78,7 +78,7 @@ def build(a):
     notes = json.loads((ROOT / "tools/changes.json").read_text("utf-8")).get(__version__)
     if not notes or not notes.get("en") or not notes.get("cs"):
         sys.exit(f"STOP: describe version {__version__} in tools/changes.json, in English and Czech")
-    index = OUT / "index.json"
+    index = OUT / release.INDEX
     old, last = [], None
     if index.exists():
         last = json.loads(json.loads(index.read_bytes())["signed"])["versions"][0]["version"]
@@ -98,7 +98,7 @@ def build(a):
         ensure_ascii=False, indent=1)
     OUT.mkdir(exist_ok=True)
     if last and not old:                                         # they stay in the history of git
-        for p in OUT.glob("aerie-*.tar.gz*"):
+        for p in OUT.glob("nsadmin-*.tar.gz*"):
             p.unlink()
     (OUT / name).write_bytes(data)
     (OUT / (name + ".sig")).write_bytes(key.sign(data))
@@ -108,8 +108,8 @@ def build(a):
 
 def check(_):
     no_secrets({n: (ROOT / n).read_bytes() for n in tracked()})
-    versions = release.read_index((OUT / "index.json").read_bytes())
-    want = {"index.json"}
+    versions = release.read_index((OUT / release.INDEX).read_bytes())
+    want = {release.INDEX}
     for v in versions:
         name = release.package_name(v["version"])
         want |= {name, name + ".sig"}

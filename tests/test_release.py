@@ -1,5 +1,5 @@
 """Signatures, packages, the update address and the refusal of anything changed. Uses a key made for the test."""
-import base64, functools, hashlib, http.server, json, os, sys, tempfile, threading
+import base64, functools, hashlib, http.server, io, json, os, sys, tarfile, tempfile, threading
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cryptography.hazmat.primitives import serialization as ser
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -22,10 +22,13 @@ with tempfile.TemporaryDirectory() as d:
     refused(r.read_package, p, other.sign(p), "99.0.0", text="signature")
     refused(r.read_package, p + b"\0", k.sign(p), "99.0.0", text="signature")
     refused(r.read_package, p, b"", "99.0.0", text="signature")
-    refused(r.read_package, p, k.sign(p), "99.0.1", text="different version")
+    refused(r.read_package, p, k.sign(p), "99.0.1", text="damaged")
+    real, r.folder = r.folder, lambda v: "nsadmin-99.0.0"          # the right folder with another version inside
+    refused(r.read_package, p, k.sign(p), "99.0.1", text="different version"); r.folder = real
     # the outside signature is good, but the list inside was signed by somebody else
     q = r.pack(files, "99.0.0", other.sign); refused(r.read_package, q, k.sign(q), "99.0.0", text="signature")
     q = r.pack({"../x": (b"", 0o644)}, "99.0.0", k.sign); refused(r.read_package, q, k.sign(q), "99.0.0", text="damaged")
+    assert {n.split("/")[0] for n in tarfile.open(fileobj=io.BytesIO(p)).getnames()} == {"nsadmin-99.0.0"} and r.package_name("1.6.0") == "nsadmin-1.6.0.tar.gz"
     for v in ("1", "1.2", "1.2.3.4", "01.2.3", "1.2.3\n", "../1.2.3", "", None, 5): refused(r.number, v)
     assert r.number("1.10.0") > r.number("1.9.9")
     for v in ("1.4.0", r.__version__): refused(r.stage, v, p, k.sign(p), text="newer")
@@ -45,10 +48,10 @@ with tempfile.TemporaryDirectory() as d:
     s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h); threading.Thread(target=s.serve_forever, daemon=True).start()
     os.environ["no_proxy"] = "127.0.0.1"; url = f"http://127.0.0.1:{s.server_port}"
     refused(r.available, url, text="404")
-    w("index.json", index(v)); w("aerie-99.0.0.tar.gz", p); w("aerie-99.0.0.tar.gz.sig", k.sign(p))
+    w("index.json", index(v)); w("nsadmin-99.0.0.tar.gz", p); w("nsadmin-99.0.0.tar.gz.sig", k.sign(p))
     assert [x["version"] for x in r.available(url)] == ["99.0.0", "98.0.0"] and r.download(url, "99.0.0") == (p, k.sign(p))
     refused(r.download, url, "1.0.0", text="not available"); refused(r.download, url, "98.0.0", text="404")
-    w("aerie-99.0.0.tar.gz.sig", other.sign(p)); refused(r.download, url, "99.0.0", text="signature")
-    w("aerie-99.0.0.tar.gz", p + b"\0"); refused(r.download, url, "99.0.0", text="does not match")
+    w("nsadmin-99.0.0.tar.gz.sig", other.sign(p)); refused(r.download, url, "99.0.0", text="signature")
+    w("nsadmin-99.0.0.tar.gz", p + b"\0"); refused(r.download, url, "99.0.0", text="does not match")
     s.shutdown(); refused(r.fetch, "http://127.0.0.1:1/", 10, text="not reachable")
 print("RELEASE TEST OK")

@@ -77,15 +77,15 @@ The application downloads the list of versions and packages from the folder `rel
 
 Every package is signed with Ed25519. `aerie-agent` installs it only if the signature matches the key in `/opt/aerie/app/aerie/release.pub` and the version is newer than the installed one. A different update address cannot get around this. `journalctl -u aerie-update` shows the log.
 
-Versions up to 1.4.1 have no updates from the web. Upgrade them once from the command line, which also works any time later. An upgrade from the command line never checks signatures:
+Versions up to 1.5.1 cannot be updated from the web to the current format of packages. Upgrade them once from the command line, which also works any time later. An upgrade from the command line never checks signatures:
 
 ```bash
 cd NSAdmin
 git pull
-sudo bash install.sh
+sudo bash install.sh --upgrade
 ```
 
-The name of the site, certificate, settings, data and firewall rules stay. Reload the page with Ctrl+F5.
+Settings, data, the certificate, nginx, firewall rules and DNS files stay as they are. `bash install.sh --help` lists all parameters. Reload the page with Ctrl+F5.
 
 ## Remove
 
@@ -215,16 +215,16 @@ The private key must never be in the repository. The tool refuses a key stored i
 
 To replace the keys, run `tools/release.py keygen DIR`, copy the public key to `aerie/release.pub`, raise the version and build with `--new-keys`. Installed applications refuse the new signature, so upgrade each server once from the command line. That installs the new public key and updates from the web work again.
 
-The installer does not need the repository, a package is enough:
+The installer does not need the repository, a package from `release` is enough. It contains one folder with the same name. Add `--upgrade` on a server that already has Aerie:
 
 ```bash
-mkdir aerie-package && tar xzf aerie-1.5.1.tar.gz -C aerie-package && sudo bash aerie-package/install.sh
+tar xzf nsadmin-1.6.0.tar.gz && sudo bash nsadmin-1.6.0/install.sh
 ```
 
 A signature can also be verified without the application:
 
 ```bash
-openssl pkeyutl -verify -pubin -inkey aerie/release.pub -rawin -in release/aerie-1.5.1.tar.gz -sigfile release/aerie-1.5.1.tar.gz.sig
+openssl pkeyutl -verify -pubin -inkey aerie/release.pub -rawin -in release/nsadmin-1.6.0.tar.gz -sigfile release/nsadmin-1.6.0.tar.gz.sig
 ```
 
 ## License

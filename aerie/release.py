@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from . import __version__
 
 DEFAULT_URL = "https://raw.githubusercontent.com/falco81/NSAdmin/main/release"
+INDEX = "index.json"
 KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release.pub")
 MAX_PACKAGE = 24 << 20
 VERSION_RE = re.compile(r"(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})")
@@ -46,9 +47,14 @@ def number(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
 
 
-def package_name(v: str) -> str:
+def folder(v: str) -> str:
+    """The only folder in the package; the package has the same name."""
     number(v)
-    return f"aerie-{v}.tar.gz"
+    return f"nsadmin-{v}"
+
+
+def package_name(v: str) -> str:
+    return folder(v) + ".tar.gz"
 
 
 # ------------------------------------------------------------- verification
@@ -82,13 +88,14 @@ def read_package(data: bytes, signature: bytes, version: str, key: str | None = 
         raise ReleaseError("the package is too large")
     verify(data, signature, key)
     raw: dict[str, tuple[bytes, int]] = {}
-    total = 0
+    total, top = 0, folder(version) + "/"
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
         for m in t:
             total += m.size
-            if not m.isfile() or m.name.startswith("/") or ".." in m.name.split("/") or m.name in raw or total > 4 * MAX_PACKAGE:
+            name = m.name.removeprefix(top)
+            if not m.isfile() or name == m.name or name.startswith("/") or ".." in name.split("/") or name in raw or total > 4 * MAX_PACKAGE:
                 raise ReleaseError("the package is damaged")
-            raw[m.name] = (t.extractfile(m).read(), 0o755 if m.mode & 0o100 else 0o644)
+            raw[name] = (t.extractfile(m).read(), 0o755 if m.mode & 0o100 else 0o644)
     try:
         listing = raw.pop("MANIFEST.json")[0]
         verify(listing, raw.pop("MANIFEST.json.sig")[0], key)
@@ -110,7 +117,7 @@ def pack(files: dict[str, tuple[bytes, int]], version: str, sign) -> bytes:
     tar = io.BytesIO()
     with tarfile.open(fileobj=tar, mode="w", format=tarfile.USTAR_FORMAT) as t:
         for n, (b, mode) in files.items():
-            i = tarfile.TarInfo(n)
+            i = tarfile.TarInfo(f"{folder(version)}/{n}")
             i.size, i.mode = len(b), mode
             t.addfile(i, io.BytesIO(b))
     return gzip.compress(tar.getvalue(), 9, mtime=0)
@@ -120,8 +127,7 @@ def pack(files: dict[str, tuple[bytes, int]], version: str, sign) -> bytes:
 
 def clean_url(u) -> str:
     u = str(u or "").strip().rstrip("/")
-    if u.endswith("/index.json"):
-        u = u[:-len("/index.json")]
+    u = u.removesuffix("/" + INDEX)
     try:
         p = urlsplit(u)
         ok = p.scheme in ("https", "http") and p.hostname and not (p.username or p.password or p.query or p.fragment) and (p.port or 1)
@@ -150,7 +156,7 @@ def available(url: str) -> list[dict]:
     """Versions newer than the running one, the newest first."""
     return [{"version": v["version"], "released": str(v.get("released", "")), "size": int(v.get("size", 0)), "sha256": v["sha256"],
              "notes": {k: [str(x) for x in l] for k, l in v.get("notes", {}).items()}}
-            for v in read_index(fetch(url + "/index.json", 1 << 20)) if number(v["version"]) > number(__version__)]
+            for v in read_index(fetch(f"{url}/{INDEX}", 1 << 20)) if number(v["version"]) > number(__version__)]
 
 
 def download(url: str, version: str) -> tuple[bytes, bytes]:
@@ -281,7 +287,7 @@ def install() -> int:
         return 1
     try:
         try:
-            r = subprocess.run(["bash", src + "/install.sh"], env={**os.environ, "AERIE_LIVE": "1"}, stdin=subprocess.DEVNULL,
+            r = subprocess.run(["bash", src + "/install.sh", "--upgrade"], stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
             code, out = r.returncode, r.stdout
         except subprocess.TimeoutExpired as e:

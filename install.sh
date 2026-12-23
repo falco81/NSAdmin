@@ -1,23 +1,49 @@
 #!/bin/bash
-# Aerie: installs and upgrades on AlmaLinux/RHEL 9. Safe to run again at any time, settings and data stay.
-#   AERIE_LIVE=1          set by the update from the web: leaves nginx, the firewall and edited DNS files alone
-#   HOST=ns.example.com   name of the web site (default: the name used last time, then the server name)
+# Aerie: installs and upgrades on AlmaLinux/RHEL 9.
 set -euo pipefail
+usage() {
+  cat <<'E'
+Installs Aerie, the web administration for BIND 9, on AlmaLinux/RHEL 9. Run as root.
+
+Usage: install.sh             first installation
+       install.sh --upgrade   upgrade of an installed version
+       install.sh --help      this text
+
+The first installation adds the packages, database, services, a site in nginx, a certificate and a firewall rule,
+and prints the password of the user admin. After a failure it can be run again.
+
+The upgrade replaces the application and its services. Settings, data, the certificate, nginx, firewall rules and
+DNS files stay as they are. It works from any version, also to an older one, and does not check signatures.
+
+Environment:
+  HOST=ns.example.com   name of the web site for the first installation (default: name of this server)
+E
+}
+UPGRADE=
+case "$#:${1:-}" in
+  0:) ;;
+  1:--upgrade) UPGRADE=1 ;;
+  1:--help|1:-h) usage; exit 0 ;;
+  *) printf 'Unknown parameters: %s\n\n' "$*" >&2; usage >&2; exit 2 ;;
+esac
 export LC_ALL=C.UTF-8
 umask 022
 SRC=$(cd "$(dirname "$0")" && pwd)
 HOST=${HOST:-$(sed -n 's/^ *server_name \([^ ;]*\);.*/\1/p' /etc/nginx/conf.d/aerie.conf 2>/dev/null | head -1)}
 HOST=${HOST:-$(hostname -f)}
-LIVE=${AERIE_LIVE:-}
 APP=/opt/aerie ETC=/etc/aerie STATE=/var/lib/aerie
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\033[31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 trap 'die "installation stopped at line $LINENO, the web may not work yet. DNS keeps running unchanged."' ERR
 
 [ "$(id -u)" = 0 ] || die "run this as root"
+# the account admin is created at the very end, so an unfinished installation can be repeated
+installed() { [ -f /etc/systemd/system/aerie-web.service ] && [ "$(mariadb -NBe 'SELECT COUNT(*) FROM aerie.users' 2>/dev/null || echo unknown)" != 0 ]; }
+if [ -n "$UPGRADE" ]; then [ -d $APP/app/aerie ] || die "Aerie is not installed yet, run install.sh without parameters"
+elif installed; then die "Aerie is already installed, use install.sh --upgrade"; fi
 [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid name $HOST"
 . /etc/os-release
-[[ "${VERSION_ID%%.*}" = 9 || -n "${AERIE_ANY_OS:-}$LIVE" ]] || die "only AlmaLinux/RHEL 9 is supported"
+[[ "${VERSION_ID%%.*}" = 9 || -n "${AERIE_ANY_OS:-}$UPGRADE" ]] || die "only AlmaLinux/RHEL 9 is supported"
 [ -f /etc/named.conf ] || die "/etc/named.conf not found"
 CHECKCONF=$(command -v named-checkconf) || die "named-checkconf not found"
 "$CHECKCONF" -z /etc/named.conf >/tmp/aerie-check.txt 2>&1 || { cat /tmp/aerie-check.txt; die "the BIND configuration has an error, fix it first"; }
@@ -86,7 +112,7 @@ chmod 755 /usr/local/sbin/aerie
 say "4/7 Script /var/named/update"
 if [ -f /var/named/update ] && ! grep -q /opt/aerie /var/named/update; then cp -p /var/named/update $ETC/original/update; fi
 install -o root -g root -m 744 "$SRC/deploy/update" /var/named/update
-[ -n "$LIVE" ] || /usr/local/sbin/aerie sync
+[ -n "$UPGRADE" ] || /usr/local/sbin/aerie sync
 
 say "5/7 Certificate and nginx"
 install -d -m 700 $ETC/tls
@@ -110,12 +136,12 @@ systemctl daemon-reload
 read -r LO HI < /proc/sys/net/ipv4/ping_group_range; GID=$(id -g aerie)
 if [ "$GID" -lt "$LO" ] || [ "$GID" -gt "$HI" ]; then echo "net.ipv4.ping_group_range = $GID $GID" > /etc/sysctl.d/60-aerie-ping.conf; sysctl -q -p /etc/sysctl.d/60-aerie-ping.conf; fi
 systemctl enable aerie-agent aerie-web nginx
-if [ -n "$LIVE" ]; then systemctl restart aerie-agent aerie-web; else systemctl restart aerie-agent aerie-web nginx; fi
+if [ -n "$UPGRADE" ]; then systemctl restart aerie-agent aerie-web; else systemctl restart aerie-agent aerie-web nginx; fi
 
 say "7/7 Firewall"
 fw() { # file, service, test command: ports 80 and 443 are open from anywhere
   local f=$1 svc=$2 cmd=$3 new
-  [ -z "$LIVE" ] && [ -f "$f" ] && systemctl is-enabled -q "$svc" 2>/dev/null || return 0
+  [ -z "$UPGRADE" ] && [ -f "$f" ] && systemctl is-enabled -q "$svc" 2>/dev/null || return 0
   new=$(mktemp)
   # older versions opened the ports per network, one common rule replaces those
   awk '/^-A INPUT -s .* --dports 80,443 -j ACCEPT$/ {next}

@@ -918,7 +918,7 @@ export const CS = {
   "Unpublished changes stay in the draft after the page is loaded again.": "Nepublikované změny zůstanou v návrhu i po novém načtení stránky.",
   "Reload the page": "Načíst stránku znovu",
   "The update to version {v} failed.": "Aktualizace na verzi {v} se nepovedla.",
-  "The previous version could not be put back, run install.sh on the server.": "Předchozí verzi se nepodařilo vrátit, spusťte na serveru install.sh.",
+  "The previous version could not be put back, run install.sh --upgrade on the server.": "Předchozí verzi se nepodařilo vrátit, spusťte na serveru install.sh --upgrade.",
   "Version {v} keeps running.": "Dál běží verze {v}.",
   "Working": "Pracuji",
   "Check for updates": "Zkontrolovat aktualizace",
