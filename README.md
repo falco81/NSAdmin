@@ -77,7 +77,7 @@ The application downloads the list of versions and packages from the folder `rel
 
 Every package is signed with Ed25519. `aerie-agent` installs it only if the signature matches the key in `/opt/aerie/app/aerie/release.pub` and the version is newer than the installed one. A different update address cannot get around this. `journalctl -u aerie-update` shows the log.
 
-Versions up to 1.4.1 have no updates from the web. Upgrade them once from the command line, which also works any time later:
+Versions up to 1.4.1 have no updates from the web. Upgrade them once from the command line, which also works any time later. An upgrade from the command line never checks signatures:
 
 ```bash
 cd NSAdmin
@@ -213,10 +213,18 @@ Every change of the application gets a new version, and `tools/release.py check`
 
 The private key must never be in the repository. The tool refuses a key stored inside it and stops if it finds any private key among the files.
 
+To replace the keys, run `tools/release.py keygen DIR`, copy the public key to `aerie/release.pub`, raise the version and build with `--new-keys`. Installed applications refuse the new signature, so upgrade each server once from the command line. That installs the new public key and updates from the web work again.
+
+The installer does not need the repository, a package is enough:
+
+```bash
+mkdir aerie-package && tar xzf aerie-1.5.1.tar.gz -C aerie-package && sudo bash aerie-package/install.sh
+```
+
 A signature can also be verified without the application:
 
 ```bash
-openssl pkeyutl -verify -pubin -inkey aerie/release.pub -rawin -in release/aerie-1.5.0.tar.gz -sigfile release/aerie-1.5.0.tar.gz.sig
+openssl pkeyutl -verify -pubin -inkey aerie/release.pub -rawin -in release/aerie-1.5.1.tar.gz -sigfile release/aerie-1.5.1.tar.gz.sig
 ```
 
 ## License

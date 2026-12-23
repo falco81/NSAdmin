@@ -1,4 +1,12 @@
 {
+  "1.5.1": {
+    "en": [
+      "A clearer message when an update is signed with a different key than the one this application has."
+    ],
+    "cs": [
+      "Srozumitelnější hláška, když je aktualizace podepsaná jiným klíčem, než má tato aplikace."
+    ]
+  },
   "1.5.0": {
     "en": [
       "Updates from the web: Settings, tab Updates, checks for a new version and installs it.",

@@ -1,7 +1,8 @@
 """Signed releases: how they are found, verified and installed.
 
 The web application only downloads. The root helper verifies the signature again with the key that was installed
-with the application, and the service aerie-update then replaces the application and goes back if the new version does not work."""
+with the application, and the service aerie-update then replaces the application and goes back if the new version does not work.
+Only updates from the web are verified. install.sh never checks signatures, so that a manual upgrade always works, also after the keys were replaced."""
 from __future__ import annotations
 
 import base64
@@ -58,7 +59,7 @@ def verify(data: bytes, signature: bytes, key: str | None = None) -> None:
     try:
         k.verify(signature, data)
     except InvalidSignature:
-        raise ReleaseError("the signature is not valid, nothing was installed") from None
+        raise ReleaseError("the signature does not match the key of this application, nothing was installed. If the release keys were replaced, upgrade once from the command line.") from None
 
 
 def read_index(raw: bytes, key: str | None = None) -> list[dict]:

@@ -2,6 +2,7 @@
 
   release.py keygen DIR        new pair of keys; DIR must be outside the repository
   release.py build --key FILE  package of the version in aerie/__init__.py, signed with the private key
+  release.py build --key FILE --new-keys   first release after aerie/release.pub was replaced, older packages are removed
   release.py check             signatures, versions and that no private key is in the repository
 
 Before `build` raise the version in aerie/__init__.py and describe the changes in tools/changes.json."""
@@ -78,9 +79,16 @@ def build(a):
     if not notes or not notes.get("en") or not notes.get("cs"):
         sys.exit(f"STOP: describe version {__version__} in tools/changes.json, in English and Czech")
     index = OUT / "index.json"
-    old = release.read_index(index.read_bytes()) if index.exists() else []
-    if old and release.number(__version__) <= release.number(old[0]["version"]):
-        sys.exit(f"STOP: version {old[0]['version']} is already released, raise the version in aerie/__init__.py")
+    old, last = [], None
+    if index.exists():
+        last = json.loads(json.loads(index.read_bytes())["signed"])["versions"][0]["version"]
+        try:
+            old = release.read_index(index.read_bytes())
+        except release.ReleaseError:
+            if not a.new_keys:
+                sys.exit("STOP: older releases were signed with a different key, use --new-keys to start again with the new one")
+    if last and release.number(__version__) <= release.number(last):
+        sys.exit(f"STOP: version {last} is already released, raise the version in aerie/__init__.py")
     files = content()
     no_secrets({n: b for n, (b, _) in files.items()})
     data = release.pack(files, __version__, key.sign)
@@ -89,6 +97,9 @@ def build(a):
         {"version": __version__, "released": date.today().isoformat(), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "notes": notes}, *old]},
         ensure_ascii=False, indent=1)
     OUT.mkdir(exist_ok=True)
+    if last and not old:                                         # they stay in the history of git
+        for p in OUT.glob("aerie-*.tar.gz*"):
+            p.unlink()
     (OUT / name).write_bytes(data)
     (OUT / (name + ".sig")).write_bytes(key.sign(data))
     index.write_bytes(json.dumps({"signed": text, "signature": base64.b64encode(key.sign(text.encode())).decode()}, ensure_ascii=False, indent=1).encode() + b"\n")
@@ -118,7 +129,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = p.add_subparsers(required=True)
     x = s.add_parser("keygen"); x.add_argument("dir"); x.set_defaults(f=keygen)
-    x = s.add_parser("build"); x.add_argument("--key", required=True); x.set_defaults(f=build)
+    x = s.add_parser("build"); x.add_argument("--key", required=True); x.add_argument("--new-keys", action="store_true"); x.set_defaults(f=build)
     s.add_parser("check").set_defaults(f=check)
     a = p.parse_args()
     a.f(a)

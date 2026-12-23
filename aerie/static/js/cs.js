@@ -894,7 +894,7 @@ export const CS = {
   "full name": "celé jméno",
   "name to address": "ze jména na adresu",
   "name, for example printer": "jméno, třeba tiskarna",
-  "The signature is not valid, nothing was installed": "Podpis není platný, nic se nenainstalovalo",
+  "The signature does not match the key of this application, nothing was installed. If the release keys were replaced, upgrade once from the command line.": "Podpis neodpovídá klíči této aplikace, nic se nenainstalovalo. Pokud se vyměnily klíče vydání, aktualizujte jednou z příkazové řádky.",
   "This address does not contain a list of versions": "Na této adrese není seznam verzí",
   "The package is damaged": "Balíček je poškozený",
   "The package is too large": "Balíček je příliš velký",
