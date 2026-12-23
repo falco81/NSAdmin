@@ -1,0 +1,194 @@
+# NSAdmin: Aerie
+
+**Web administration for BIND 9 that leaves your files alone.** Zones, records, reverse records, DNSSEC and the whole `named.conf` in a browser, while editing the files by hand keeps working.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+[![Checks](https://github.com/falco81/NSAdmin/actions/workflows/check.yml/badge.svg)](https://github.com/falco81/NSAdmin/actions/workflows/check.yml)
+
+NSAdmin is the name of the repository. The application, its services and its folders are called Aerie.
+
+![Overview](docs/screenshots/overview.png)
+
+## What it does
+
+- **Keeps your files.** Comments, blank lines, order and column alignment stay byte for byte the same except for what you change.
+- **Draft, preview, publish.** Changes collect in a draft. Before publishing you see the exact difference in each file. If BIND refuses the result, everything goes back.
+- **All record types** with a form for each one, from A and MX to SRV, CAA, TLSA, SVCB and DKIM, or a plain text line.
+- **Address map** of IPv4 and IPv6 networks. Click an address to see and edit every A, AAAA and PTR record that belongs to it.
+- **Server configuration.** Every option of `named.conf` that BIND knows, with a description.
+- **Zone check** finds missing reverse records, targets that do not exist, secondary servers that are not told about changes and more.
+- **Statistics and query log** through dnstap: who asks, for what, how often and how fast.
+- **MikroTik, read only.** DHCP leases, ARP, IPv6 neighbours, VLAN names and static DNS shown next to DNS data.
+- **Network scan** finds devices that use an address nobody wrote down.
+- **History and backups.** Every published change can be restored. Scheduled backups with retention.
+- **English and Czech**, dark and light theme, usable on a phone.
+
+| | |
+|---|---|
+| ![Address map](docs/screenshots/addresses.png) | ![One address with its A and PTR records](docs/screenshots/address.png) |
+| ![Records of a zone](docs/screenshots/zone.png) | ![Record types](docs/screenshots/new-record.png) |
+| ![Statistics](docs/screenshots/statistics.png) | ![Devices on the network](docs/screenshots/network.png) |
+
+The screenshots show an invented network.
+
+## Requirements
+
+- AlmaLinux or RHEL 9 with a working BIND 9 (`/etc/named.conf`, zones in `/var/named`). It runs on AlmaLinux 9.9 with BIND 9.18.
+- The packages `python3.14`, `mariadb-server` and `nginx` from the system repositories. The installer adds them.
+- Internet access during installation, for Python packages with fixed checksums.
+- Root access.
+
+SELinux in enforcing mode has not been tested. The installer does not add any SELinux rules.
+
+## Install
+
+Back up `/etc/named.conf`, `/etc/named.*` and `/var/named` first.
+
+```bash
+git clone https://github.com/falco81/NSAdmin.git
+cd NSAdmin
+sudo HOST=ns.example.com bash install.sh
+```
+
+`HOST` is the name under which you open the web site. At the end the installer prints the address, the user `admin` and a random password. Change it in Settings after signing in.
+
+What the installer changes on the server:
+
+- creates the database `aerie`, the user `aerie`, two services (`aerie-web`, `aerie-agent`) and a site in nginx,
+- creates a self-signed certificate, see [Your own certificate](#your-own-certificate),
+- puts its own script in `/var/named/update` and keeps the original one,
+- if the server uses the `iptables` service, opens ports 80 and 443 from anywhere.
+
+With firewalld open the ports yourself:
+
+```bash
+sudo firewall-cmd --permanent --add-service=http --add-service=https
+sudo firewall-cmd --reload
+```
+
+> [!IMPORTANT]
+> The web site can change your DNS. If it does not have to be reachable from the internet, limit ports 80 and 443 in the firewall.
+
+## Upgrade
+
+```bash
+cd NSAdmin
+git pull
+sudo bash install.sh
+```
+
+The name of the site, certificate, settings, data and firewall rules stay. Reload the page with Ctrl+F5.
+
+## Remove
+
+```bash
+sudo bash uninstall.sh            # keeps the database and settings
+sudo bash uninstall.sh --purge    # deletes them too, backups stay
+```
+
+DNS files stay as they are and the original `/var/named/update` comes back. If ports 80 and 443 are used by another site, check the `iptables` rules afterwards, because the script removes the common rule for them.
+
+## Editing by hand
+
+Edit the files as you always did, then run:
+
+```bash
+/var/named/update
+```
+
+It checks the zones, raises serials, loads them into BIND and stores them in the database. Until you run it, the web shows the difference and overwrites nothing.
+
+| Command | What it does |
+|---|---|
+| `/var/named/update` | raises the serial in all zones |
+| `/var/named/update --changed` | raises the serial only in changed zones |
+| `/var/named/update --no-bump` | leaves serials alone |
+| `/var/named/update -m "text"` | adds a note to the history |
+| `aerie status` | shows differences between files and the database |
+| `aerie passwd admin` | sets a new password, also a forgotten one |
+| `journalctl -u aerie-web -u aerie-agent` | shows the application log |
+
+## How it works
+
+```mermaid
+flowchart LR
+    B[Browser] -->|HTTPS| N[nginx]
+    N -->|local socket| W[aerie-web<br/>no rights to DNS files]
+    W --> D[(MariaDB)]
+    W -->|local socket| A[aerie-agent<br/>root, listed operations only]
+    A --> F[named.conf and zone files]
+    A -->|check, reload| I[BIND]
+```
+
+Every line of a zone file and every statement of `named.conf` is a row in the database. Files are made by joining the rows. Publishing means: database, files, `named-checkconf -z`, reload.
+
+## Optional parts
+
+### Statistics and query log
+
+Statistics, tab Collection, turns on detailed collection. It adds `dnstap` and `dnstap-output` to `options` in `named.conf`, and you see the change before you publish it. BIND must be built with dnstap, the package in AlmaLinux 9 is.
+
+The log keeps single queries for 7 days and hourly summaries for 400 days. Both can be changed and client addresses can be shortened. Without the collection the page shows only the counters of BIND.
+
+### MikroTik
+
+Settings, tab MikroTik, shows the commands that prepare the router. The application only reads (`print`) and never changes DNS by itself. An account with `read,api` is enough.
+
+You confirm the router's certificate on the first connection and no other is accepted later. The password is encrypted with the key `/var/lib/aerie/secret.key`.
+
+### Network scan
+
+Settings, tab Scan. The server pings its own networks, tries a few common TCP ports and reads the ARP tables. It scans only private IPv4 networks and IPv6 networks that DNS manages. A scheduled scan is off until you turn it on.
+
+### Backups
+
+By default every day at 2:30, keeping 7 daily, 4 weekly and 6 monthly copies in `/var/lib/aerie/backups`. The archive holds zone files and the BIND configuration **including keys**, not users, history or the MikroTik connection. Copy it to another device too.
+
+### Your own certificate
+
+Replace `/etc/aerie/tls/fullchain.pem` and `/etc/aerie/tls/privkey.pem`, then run `systemctl reload nginx`. The folder `/var/lib/aerie/acme` is ready for HTTP-01 validation.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Application | `/opt/aerie` |
+| Settings | `/etc/aerie/aerie.toml` |
+| Site in nginx | `/etc/nginx/conf.d/aerie.conf` |
+| Original script and firewall rules | `/etc/aerie/original/` |
+| Data, backups and the encryption key | `/var/lib/aerie` |
+
+## Security
+
+- The web runs as the user `aerie` without rights to DNS files. The service `aerie-agent` writes for it and can do only listed operations on files that the BIND configuration refers to.
+- The database is reached through a local socket without a password. When the installer adds MariaDB, it also turns off its network port.
+- Failed sign-ins are limited for each address and each name.
+
+Do not put keys, passwords or a real `named.conf` in an issue. Report a security problem privately to the owner of the repository.
+
+## Development
+
+The server is Python (Starlette), the interface is Preact with htm and has no build step.
+
+```
+aerie/            application, the interface is in aerie/static
+deploy/           services, nginx site, update script, Python packages
+tests/            tests and an invented DNS server to run them on
+tools/            BIND option list and translation check
+```
+
+The tests do not need BIND or a database:
+
+```bash
+python3.14 -m venv .venv
+.venv/bin/pip install --require-hashes -r deploy/requirements.txt
+.venv/bin/python tests/test_core.py
+.venv/bin/python tests/test_backup.py
+.venv/bin/python tools/check_i18n.py
+```
+
+The interface texts are in English in the code, the Czech translation is in `aerie/static/js/cs.js`.
+
+## License
+
+[MIT](LICENSE.md). Included components keep their own licenses, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

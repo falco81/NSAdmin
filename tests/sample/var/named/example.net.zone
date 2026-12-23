@@ -1,0 +1,78 @@
+$TTL 1H
+@			IN	SOA	ns.example.net. admin.example.net. (
+		2026122201 ; serial
+		3h         ; refresh
+		15         ; retry
+		1w         ; expire
+		3h         ; minimum
+                                                                            )
+
+				IN	NS	ns.example.net.
+				IN	MX	10 mail.example.net.
+				IN	TXT	"v=spf1 mx -all"
+				IN	CAA	0 issue "letsencrypt.org"
+
+ns				IN	A	192.168.10.254
+ns				IN	AAAA	2001:db8:a::e
+
+_dmarc				IN	TXT	"v=DMARC1; p=quarantine; rua=mailto:admin@example.net"
+_xmpp-client._tcp		IN	SRV	5 0 5222 chat
+
+www				IN	CNAME	proxy
+chat				IN	CNAME	docker
+
+gw				IN	A	192.168.10.1
+sw-core				IN	A	192.168.10.2
+sw-office			IN	A	192.168.10.3
+ap-hall				IN	A	192.168.10.4
+wlc				IN	A	192.168.10.5
+unifi				IN	A	192.168.10.5
+ap-garden			IN	A	192.168.10.6
+ups				IN	A	192.168.10.8
+proxmox				IN	A	192.168.10.10
+backup				IN	A	192.168.10.11
+pc				IN	A	192.168.10.13
+proxy				IN	A	192.168.10.19
+proxmox2			IN	A	192.168.10.20
+nas				IN	A	192.168.10.21
+pihole				IN	A	192.168.10.22
+docker				IN	A	192.168.10.23
+grafana				IN	A	192.168.10.23
+traefik				IN	A	192.168.10.23
+portainer			IN	A	192.168.10.23
+plex				IN	A	192.168.10.24
+git				IN	A	192.168.10.25
+wiki				IN	A	192.168.10.26
+ha				IN	A	192.168.10.27
+tv				IN	A	192.168.10.39
+printer				IN	A	192.168.10.40 ; second floor
+camera1				IN	A	192.168.10.50
+camera2				IN	A	192.168.10.51
+camera3				IN	A	192.168.10.52
+watch				IN	A	192.168.10.100
+tablet				IN	A	192.168.10.102
+console				IN	A	192.168.10.103
+laptop				IN	A	192.168.10.104
+desktop				IN	A	192.168.10.112
+monitoring			IN	A	192.168.10.222
+mqtt				IN	A	192.168.10.233
+vpn				IN	A	192.168.10.240
+mail				IN	A	192.168.10.250
+netbox				IN	A	192.168.10.17
+mdns				IN	A	192.168.10.254
+
+gw				IN	AAAA	2001:db8:a::1
+proxmox				IN	AAAA	2001:db8:a::10
+backup				IN	AAAA	2001:db8:a::11
+netbox				IN	AAAA	2001:db8:a::17
+nas				IN	AAAA	2001:db8:a::21
+pihole				IN	AAAA	2001:db8:a::22
+docker				IN	AAAA	2001:db8:a::23
+
+; IoT
+light-hall			IN	A	172.16.20.101
+light-kitchen			IN	A	172.16.20.102
+thermostat			IN	A	172.16.20.110
+washer				IN	A	172.16.20.121
+vacuum				IN	A	172.16.20.153
+doorbell			IN	A	172.16.20.230

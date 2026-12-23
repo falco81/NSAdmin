@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+# byte for byte test data
+tests/sample/** -text

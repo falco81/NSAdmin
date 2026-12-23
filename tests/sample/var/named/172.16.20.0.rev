@@ -1,0 +1,16 @@
+$TTL 1H
+@			IN	SOA	ns.example.net. admin.example.net. (
+		2026122201 ; serial
+		3h         ; refresh
+		15         ; retry
+		1w         ; expire
+		3h         ; minimum
+                                                                            )
+
+			IN	NS	ns.example.net.
+101			IN	PTR	light-hall.example.net.
+102			IN	PTR	light-kitchen.example.net.
+110			IN	PTR	thermostat.example.net.
+121			IN	PTR	washer.example.net.
+153			IN	PTR	vacuum.example.net.
+230			IN	PTR	doorbell.example.net.

@@ -1,0 +1,24 @@
+name: Checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: |
+          pip install --require-hashes --only-binary :all: -r deploy/requirements.txt
+      - run: python -m compileall -q aerie
+      - run: python tests/test_core.py
+      - run: python tests/test_backup.py
+      - run: python tools/check_i18n.py
+      - run: bash -n install.sh && bash -n uninstall.sh
+      - name: JavaScript syntax
+        run: |
+          for f in aerie/static/js/*.js; do cp "$f" /tmp/x.mjs; node --check /tmp/x.mjs || exit 1; done

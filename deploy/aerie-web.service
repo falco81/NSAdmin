@@ -1,0 +1,32 @@
+[Unit]
+Description=Aerie DNS console, web application
+After=network-online.target mariadb.service aerie-agent.service
+Wants=network-online.target mariadb.service aerie-agent.service
+
+[Service]
+User=aerie
+Group=aerie
+ExecStart=/opt/aerie/venv/bin/python -m uvicorn aerie.web:app --uds /run/aerie/web.sock --no-access-log --log-level warning
+Environment=PYTHONPATH=/opt/aerie/app PYTHONDONTWRITEBYTECODE=1 HOME=/var/lib/aerie
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=aerie
+RuntimeDirectoryMode=0750
+StateDirectory=aerie
+StateDirectoryMode=0755
+UMask=0007
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+MemoryMax=400M
+
+[Install]
+WantedBy=multi-user.target

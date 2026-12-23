@@ -1,0 +1,19 @@
+$TTL 1H
+@			IN	SOA	ns.example.net. admin.example.net. (
+			2026122201 ; serial
+		3h         ; refresh
+		15         ; retry
+		1w         ; expire
+		3h         ; minimum
+                                                                            )
+
+			IN	NS	ns.example.net.
+
+1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     gw.example.net.
+0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     proxmox.example.net.
+1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     backup.example.net.
+7.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     netbox.example.net.
+1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     nas.example.net.
+2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     pihole.example.net.
+3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     docker.example.net.
+e.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.       IN      PTR     ns.example.net.

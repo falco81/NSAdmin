@@ -1,0 +1,47 @@
+$TTL 1H
+@			IN	SOA	ns.example.net. admin.example.net. (
+		2026122201 ; serial
+		3h         ; refresh
+		15         ; retry
+		1w         ; expire
+		3h         ; minimum
+                                                                            )
+
+			IN	NS	ns.example.net.
+1			IN	PTR	gw.example.net.
+2			IN	PTR	sw-core.example.net.
+3			IN	PTR	sw-office.example.net.
+4			IN	PTR	ap-hall.example.net.
+5			IN	PTR	wlc.example.net.
+5			IN	PTR	unifi.example.net.
+6			IN	PTR	ap-garden.example.net.
+8			IN	PTR	ups.example.net.
+10			IN	PTR	proxmox.example.net.
+11			IN	PTR	backup.example.net.
+13			IN	PTR	pc.example.net.
+17			IN	PTR	netbox.example.net.
+19			IN	PTR	proxy.example.net.
+20			IN	PTR	proxmox2.example.net.
+21			IN	PTR	nas.example.net.
+22			IN	PTR	pihole.example.net.
+23			IN	PTR	docker.example.net.
+24			IN	PTR	plex.example.net.
+25			IN	PTR	git.example.net.
+26			IN	PTR	wiki.example.net.
+27			IN	PTR	ha.example.net.
+39			IN	PTR	tv.example.net.
+40			IN	PTR	printer.example.net.
+44			IN	PTR	old-server.example.net.
+50			IN	PTR	camera1.example.net.
+51			IN	PTR	camera2.example.net.
+52			IN	PTR	camera3.example.net.
+100			IN	PTR	watch.example.net.
+102			IN	PTR	tablet.example.net.
+103			IN	PTR	console.example.net.
+104			IN	PTR	laptop.example.net.
+112			IN	PTR	desktop.example.net.
+222			IN	PTR	monitoring.example.net.
+233			IN	PTR	mqtt.example.net.
+240			IN	PTR	vpn.example.net.
+250			IN	PTR	mail.example.net.
+254			IN	PTR	ns.example.net.

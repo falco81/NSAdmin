@@ -1,0 +1,24 @@
+[Unit]
+Description=Aerie DNS console, privileged helper
+After=named.service
+
+[Service]
+ExecStart=/opt/aerie/venv/bin/python -m aerie.agent
+Environment=PYTHONPATH=/opt/aerie/app PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RuntimeDirectory=aerie-agent
+RuntimeDirectoryMode=0755
+ProtectSystem=strict
+ReadWritePaths=/etc /var/named /run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETUID CAP_SETGID CAP_KILL
+
+[Install]
+WantedBy=multi-user.target

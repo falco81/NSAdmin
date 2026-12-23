@@ -1,0 +1,337 @@
+acl|Pojmenuje seznam adres, na který se pak lze odkazovat.
+algorithm|Algoritmus klíče.
+all-per-second|Limit všech UDP odpovědí jednomu klientovi za sekundu.
+allow-new-zones|Povolí přidávat zóny za běhu příkazem rndc addzone.
+allow-notify|Kdo smí tomuto serveru posílat upozornění NOTIFY (kromě primárních serverů zóny).
+allow-query|Kdo se smí serveru ptát.
+allow-query-cache|Kdo smí číst cache serveru, a tedy využívat rekurzi.
+allow-query-cache-on|Na kterých místních adresách je cache dostupná.
+allow-query-on|Na kterých místních adresách server přijímá dotazy.
+allow-recursion|Kdo smí posílat rekurzivní dotazy.
+allow-recursion-on|Na kterých místních adresách je povolená rekurze.
+allow-transfer|Kdo si smí stáhnout celou zónu.
+allow-update|Kdo smí dynamicky měnit záznamy primární zóny.
+allow-update-forwarding|Kdo smí přes sekundární server posílat dynamické změny primárnímu.
+also-notify|Další servery, které dostanou NOTIFY při změně zóny.
+alt-transfer-source|Náhradní místní IPv4 adresa pro příchozí přenosy zón.
+alt-transfer-source-v6|Náhradní místní IPv6 adresa pro příchozí přenosy zón.
+answer-cookie|Zda odpovídat na dotazy s volbou COOKIE.
+attach-cache|Umožní více pohledům sdílet jednu cache.
+auth-nxdomain|Zda označovat odpovědi NXDOMAIN jako autoritativní.
+auto-dnssec|Automatická správa DNSSEC klíčů (starý způsob).
+automatic-interface-scan|Sledovat přidané a odebrané síťové adresy.
+avoid-v4-udp-ports|Porty, které se nepoužijí jako zdrojové pro UDP/IPv4.
+avoid-v6-udp-ports|Porty, které se nepoužijí jako zdrojové pro UDP/IPv6.
+bindkeys-file|Soubor, který nahradí vestavěné důvěryhodné klíče.
+blackhole|Adresy, které server úplně ignoruje.
+bogus|Vzdálený server se bude ignorovat.
+break-dnssec|Uplatnit politiku RPZ i na odpovědi podepsané DNSSEC.
+buffered|Vyrovnávací paměť při zápisu logu.
+ca-file|Soubor s certifikáty důvěryhodných autorit pro ověření protistrany.
+catalog-zones|Katalogové zóny, ze kterých se automaticky vytvářejí další zóny.
+category|Které události se zapisují do kterého kanálu.
+cert-file|Soubor s TLS certifikátem.
+channel|Cíl pro zápis logu.
+check-dup-records|Kontrola záznamů, které jsou pro DNSSEC různé, ale v DNS stejné.
+check-integrity|Kontrola celistvosti primárních zón po načtení.
+check-mx|Kontrola, zda MX neukazuje na IP adresu.
+check-mx-cname|Co dělat s MX, který ukazuje na CNAME.
+check-names|Kontrola povolených znaků ve jménech.
+check-sibling|Při kontrole celistvosti ověřovat i glue sousedních zón.
+check-spf|Kontrola, že k záznamu SPF existuje i TXT.
+check-srv-cname|Co dělat se SRV, který ukazuje na CNAME.
+check-wildcard|Upozornit na hvězdičku uprostřed jména.
+ciphers|Povolené šifry.
+clients|Klienti, kterých se nastavení týká.
+clients-per-query|Kolik klientů smí současně čekat na stejný dotaz, než se další zahodí.
+controls|Řídicí kanály pro rndc.
+cookie-algorithm|Algoritmus pro výpočet COOKIE.
+cookie-secret|Sdílené tajemství pro COOKIE ve skupině serverů.
+coresize|Největší velikost core dumpu.
+database|Typ databáze, ve které je zóna uložená.
+datasize|Nejvíce datové paměti, kterou server smí použít.
+delegation-only|Zóna smí obsahovat jen delegace.
+deny-answer-addresses|Odmítne odpovědi s těmito adresami (ochrana proti DNS rebindingu).
+deny-answer-aliases|Odmítne CNAME a DNAME na tato jména.
+dhparam-file|Soubor s parametry Diffie-Hellman.
+dialup|Soustředí údržbu zón do jednoho okamžiku.
+directory|Pracovní adresář serveru.
+disable-algorithms|Vypne DNSSEC algoritmy pro danou zónu.
+disable-ds-digests|Vypne typy DS otisků pro danou zónu.
+disable-empty-zone|Vypne jednotlivou prázdnou zónu.
+dlz|Zóny načítané z externí databáze.
+dns64|Vytváří AAAA odpovědi z IPv4 adres.
+dns64-contact|Kontakt v zónách vytvořených DNS64.
+dns64-server|Jméno serveru v zónách vytvořených DNS64.
+dnskey-sig-validity|Kolik dní platí automaticky vytvořené podpisy klíčů.
+dnskey-ttl|TTL záznamů DNSKEY.
+dnsrps-enable|Zapne rozhraní DNSRPS.
+dnsrps-options|Další nastavení pro knihovnu DNSRPS.
+dnssec-accept-expired|Přijímat prošlé DNSSEC podpisy.
+dnssec-dnskey-kskonly|Podepisovat sadu DNSKEY jen klíčem KSK.
+dnssec-loadkeys-interval|Jak často kontrolovat úložiště klíčů (v minutách).
+dnssec-must-be-secure|Domény, které musí, nebo nemusí být podepsané.
+dnssec-policy|Pravidla pro klíče a podepisování zón.
+dnssec-secure-to-insecure|Dovolí zrušit podpis zóny smazáním DNSKEY.
+dnssec-update-mode|Jak se udržují podpisy.
+dnssec-validation|Ověřování DNSSEC podpisů.
+dnstap|Zaznamenávání zpráv ve formátu dnstap.
+dnstap-identity|Identifikace serveru ve zprávách dnstap.
+dnstap-output|Kam se dnstap zapisuje.
+dnstap-version|Verze uváděná ve zprávách dnstap.
+dscp|Značka DSCP (zastaralé).
+dual-stack-servers|Servery dostupné přes IPv4 i IPv6.
+dump-file|Soubor pro výpis cache příkazem rndc dumpdb.
+dyndb|Dynamická databáze jako zdroj zón.
+edns|Zda používat rozšíření EDNS.
+edns-udp-size|Největší UDP odpověď, kterou server ohlásí jako přijatelnou.
+edns-version|Nejvyšší verze EDNS posílaná vzdálenému serveru.
+empty-contact|Kontakt v SOA prázdných zón.
+empty-server|Jméno serveru v SOA prázdných zón.
+empty-zones-enable|Zapne vestavěné prázdné zóny pro soukromé rozsahy.
+endpoints|Cesty, na kterých server přijímá DNS přes HTTPS.
+errors-per-second|Limit chybových odpovědí za sekundu.
+exclude|Adresy vyloučené z nastavení.
+exempt-clients|Klienti bez omezení.
+fetch-quota-params|Jak se mění limit dotazů na přetížený server.
+fetches-per-server|Kolik dotazů smí najednou čekat na jeden cizí server.
+fetches-per-zone|Kolik dotazů smí najednou čekat na jednu doménu.
+file|Soubor zóny.
+files|Kolik souborů smí mít server otevřených.
+flush-zones-on-shutdown|Při ukončení zapsat neuložené změny zón.
+forward|Zda se při selhání předávání ptát sám (first), nebo ne (only).
+forwarders|Servery, kterým se dotazy předávají.
+geoip-directory|Adresář s databázemi GeoIP.
+glue-cache|Zastaralé.
+heartbeat-interval|Interval údržby zón označených dialup.
+hostname|Odpověď na dotaz hostname.bind.
+http|Nastavení DNS přes HTTPS.
+http-listener-clients|Nejvíce spojení na jednom HTTP rozhraní.
+http-port|Port pro DNS přes nešifrované HTTP.
+http-streams-per-connection|Nejvíce souběžných HTTP/2 proudů v jednom spojení.
+https-port|Port pro DNS přes HTTPS.
+include|Vloží obsah jiného souboru.
+inet|Řídicí kanál na TCP portu.
+inline-signing|Udržovat podepsanou kopii zóny odděleně od zdrojového souboru.
+interface-interval|Jak často hledat nová síťová rozhraní.
+ipv4-prefix-length|Délka IPv4 prefixu, který se počítá jako jeden klient.
+ipv4only-contact|Kontakt v zóně IPV4ONLY.ARPA.
+ipv4only-enable|Zapne zónu IPV4ONLY.ARPA pro DNS64.
+ipv4only-server|Jméno serveru v zóně IPV4ONLY.ARPA.
+ipv6-prefix-length|Délka IPv6 prefixu, který se počítá jako jeden klient.
+ixfr-from-differences|Počítat přírůstkový přenos z rozdílů verzí zóny.
+journal|Jiné jméno souboru žurnálu.
+keep-response-order|Klienti, kterým se v TCP nesmí měnit pořadí odpovědí.
+key|Sdílený klíč pro TSIG nebo rndc.
+key-directory|Adresář s DNSSEC klíči.
+key-file|Soubor se soukromým TLS klíčem.
+keys|Klíče použité pro komunikaci se serverem.
+lame-ttl|Jak dlouho si pamatovat chybně delegované servery.
+listen-on|IPv4 adresy, na kterých server naslouchá.
+listen-on-v6|IPv6 adresy, na kterých server naslouchá.
+listener-clients|Nejvíce spojení na jednom rozhraní.
+lmdb-mapsize|Největší velikost databáze zón přidaných za běhu.
+lock-file|Soubor zámku proti dvojímu spuštění.
+log-only|Omezení jen zapisovat do logu, neuplatňovat.
+logging|Nastavení logování.
+managed-keys|Zastaralé, použijte trust-anchors.
+managed-keys-directory|Adresář se soubory automaticky spravovaných klíčů.
+mapped|IPv4 adresy, které se mají převádět.
+masterfile-format|Formát souborů zón.
+masterfile-style|Styl zápisu textového souboru zóny.
+match-clients|Klienti, kterým patří tento pohled.
+match-destinations|Cílové adresy, na kterých tento pohled platí.
+match-mapped-addresses|Porovnávat IPv4 adresy mapované do IPv6 jako IPv4.
+match-recursive-only|Pohled platí jen pro rekurzivní dotazy.
+max-cache-size|Nejvíce paměti pro cache.
+max-cache-ttl|Nejdelší doba uložení běžné odpovědi v cache (v sekundách).
+max-clients-per-query|Horní mez klientů čekajících na stejný dotaz.
+max-ixfr-ratio|Jak velký smí být přírůstkový přenos proti celé zóně.
+max-journal-size|Největší velikost žurnálu zóny.
+max-ncache-ttl|Nejdelší doba uložení negativní odpovědi v cache (v sekundách).
+max-query-restarts|Kolik navazujících CNAME sledovat.
+max-records|Nejvíce záznamů v jedné zóně.
+max-records-per-type|Nejvíce záznamů stejného jména a typu.
+max-recursion-depth|Kolik úrovní rekurze povolit pro jeden dotaz.
+max-recursion-queries|Kolik dotazů smí vyvolat jeden rekurzivní dotaz.
+max-refresh-time|Nejdelší interval obnovy zóny (v sekundách).
+max-retry-time|Nejdelší interval opakování obnovy (v sekundách).
+max-rsa-exponent-size|Největší exponent RSA při ověřování.
+max-stale-ttl|Jak dlouho uchovávat prošlé odpovědi pro případ výpadku.
+max-table-size|Největší velikost tabulky omezení odpovědí.
+max-transfer-idle-in|Po kolika minutách bez pokroku ukončit příchozí přenos.
+max-transfer-idle-out|Po kolika minutách bez pokroku ukončit odchozí přenos.
+max-transfer-time-in|Nejdelší trvání příchozího přenosu (v minutách).
+max-transfer-time-out|Nejdelší trvání odchozího přenosu (v minutách).
+max-types-per-name|Nejvíce typů záznamů u jednoho jména.
+max-udp-size|Největší UDP zpráva, kterou server odešle.
+max-zone-ttl|Nejvyšší povolené TTL v zóně.
+memstatistics|Při ukončení zapsat statistiku paměti.
+memstatistics-file|Soubor se statistikou paměti.
+message-compression|Komprese jmen v odpovědích.
+min-cache-ttl|Nejkratší doba uložení běžné odpovědi v cache.
+min-ncache-ttl|Nejkratší doba uložení negativní odpovědi v cache.
+min-refresh-time|Nejkratší interval obnovy zóny.
+min-retry-time|Nejkratší interval opakování obnovy.
+min-table-size|Nejmenší velikost tabulky omezení odpovědí.
+minimal-any|Na dotaz typu ANY přes UDP odpovědět jen jednou sadou.
+minimal-responses|Posílat doplňkové záznamy jen tam, kde jsou nutné.
+multi-master|Nehlásit nesoulad serialu mezi primárními servery.
+new-zones-directory|Adresář s nastavením zón přidaných za běhu.
+no-case-compress|Klienti, kterým zachovat velikost písmen ve jménech.
+nocookie-udp-size|Největší UDP odpověď klientům bez platné COOKIE.
+nodata-per-second|Limit prázdných odpovědí za sekundu.
+notify|Zda posílat NOTIFY při změně zóny.
+notify-delay|Prodleva mezi upozorněními pro jednu zónu (v sekundách).
+notify-rate|Kolik upozornění NOTIFY poslat za sekundu.
+notify-source|Místní IPv4 adresa pro odesílání NOTIFY.
+notify-source-v6|Místní IPv6 adresa pro odesílání NOTIFY.
+notify-to-soa|Posílat NOTIFY i serveru uvedenému v SOA.
+nsec3-test-zone|Zkušební volba pro NSEC3.
+nsec3param|Použít NSEC3 místo NSEC a jeho nastavení.
+nta-lifetime|Jak dlouho platí výjimka z DNSSEC přidaná přes rndc nta.
+nta-recheck|Jak často ověřovat, zda je výjimka stále potřeba.
+null|Zprávy v tomto kanálu zahodit.
+nxdomain-redirect|Přípona pro přesměrování neexistujících jmen.
+nxdomains-per-second|Limit odpovědí NXDOMAIN za sekundu.
+options|Globální nastavení serveru.
+padding|Doplnit zprávy EDNS výplní.
+parent-ds-ttl|TTL záznamu DS v nadřazené zóně.
+parent-propagation-delay|Za jak dlouho se změna rozšíří na všechny servery nadřazené zóny.
+parental-agents|Servery, kterých se ptát na DS záznamy v nadřazené zóně.
+parental-source|Místní IPv4 adresa pro dotazy na DS.
+parental-source-v6|Místní IPv6 adresa pro dotazy na DS.
+pid-file|Soubor s číslem procesu.
+plugin|Načte zásuvný modul.
+port|Port pro běžné DNS dotazy.
+prefer-server-ciphers|Upřednostnit pořadí šifer serveru.
+preferred-glue|Které glue záznamy v odpovědi upřednostnit.
+prefetch|Při jakém zbývajícím TTL obnovit záznam v cache předem.
+primaries|Primární servery zóny.
+masters|Primární servery zóny (starší název).
+print-category|Vypisovat do logu kategorii.
+print-severity|Vypisovat do logu závažnost.
+print-time|Vypisovat do logu čas.
+protocols|Povolené verze TLS.
+provide-ixfr|Nabízet přírůstkové přenosy.
+publish-safety|Rezerva mezi zveřejněním a použitím klíče.
+purge-keys|Po jaké době smazat vyřazené klíče z disku.
+qname-minimization|Posílat cizím serverům jen nezbytnou část jména.
+qps-scale|Zpřísnit omezení odpovědí při vyšším provozu.
+query-source|Místní IPv4 adresa pro odchozí dotazy.
+query-source-v6|Místní IPv6 adresa pro odchozí dotazy.
+querylog|Zapisovat dotazy hned od startu.
+random-device|Zdroj náhodných čísel (zastaralé).
+rate-limit|Omezení odpovědí proti zneužití k zesílenému útoku.
+recursing-file|Soubor pro výpis probíhajících rekurzivních dotazů.
+recursion|Zda server vyhledává odpovědi za klienty.
+recursive-clients|Kolik rekurzivních dotazů smí běžet najednou.
+recursive-only|Použít jen pro rekurzivní dotazy.
+referrals-per-second|Limit delegací za sekundu.
+remote-hostname|Jméno očekávané v certifikátu protistrany.
+request-expire|Žádat primární server o hodnotu EXPIRE.
+request-ixfr|Žádat o přírůstkové přenosy.
+request-nsid|Žádat cizí servery o jejich identifikátor NSID.
+require-server-cookie|Vyžadovat platnou COOKIE před úplnou UDP odpovědí.
+reserved-sockets|Zastaralé.
+resolver-nonbackoff-tries|Počet pokusů, než se začne prodlužovat interval.
+resolver-query-timeout|Jak dlouho se snažit o vyřešení dotazu (v milisekundách).
+resolver-retry-interval|Základní interval opakování dotazu (v milisekundách).
+response-padding|Doplnit šifrované odpovědi výplní, aby nešel odhadnout obsah.
+response-policy|Zóny s pravidly pro blokování a přepisování odpovědí (RPZ).
+responses-per-second|Limit stejných odpovědí za sekundu.
+retire-safety|Rezerva po vyřazení klíče.
+reuseport|Rozložit zátěž socketů v jádře.
+root-delegation-only|Vyžadovat jen delegace v TLD a kořenové zóně.
+root-key-sentinel|Odpovídat na testy kořenového klíče.
+rrset-order|Pořadí stejných záznamů v odpovědi.
+search|Zda prohledávat databázi DLZ.
+secret|Tajný klíč v Base64.
+secroots-file|Soubor pro výpis kořenů důvěry.
+send-cookie|Posílat s dotazy COOKIE.
+serial-query-rate|Kolik dotazů na SOA poslat za sekundu.
+serial-update-method|Jak zvyšovat serial při dynamických změnách.
+server|Nastavení pro konkrétní vzdálený server.
+server-addresses|Adresy serverů pro zónu static-stub.
+server-id|Odpověď na dotaz ID.SERVER.
+server-names|Jména serverů pro zónu static-stub.
+servfail-ttl|Jak dlouho si pamatovat odpověď SERVFAIL (v sekundách).
+session-keyalg|Algoritmus klíče pro místní nsupdate.
+session-keyfile|Soubor s klíčem pro místní nsupdate -l.
+session-keyname|Jméno klíče pro místní nsupdate.
+session-tickets|Obnovování TLS relací pomocí ticketů.
+severity|Nejnižší závažnost zapisovaných zpráv.
+sig-signing-nodes|Kolik jmen zpracovat najednou při podepisování.
+sig-signing-signatures|Kolik podpisů vytvořit v jedné dávce.
+sig-signing-type|Interní typ záznamu pro stav podepisování.
+sig-validity-interval|Kolik dní platí podpisy.
+signatures-jitter|Rozptyl konce platnosti podpisů.
+signatures-refresh|Jak dlouho před koncem platnosti podpis obnovit.
+signatures-validity|Doba platnosti podpisů.
+signatures-validity-dnskey|Doba platnosti podpisů DNSKEY.
+slip|Každá kolikátá omezená odpověď se pošle zkrácená.
+sortlist|Řazení adres v odpovědi podle adresy klienta.
+stacksize|Nejvíce paměti pro zásobník.
+stale-answer-client-timeout|Po kolika milisekundách odpovědět prošlým záznamem.
+stale-answer-enable|Při výpadku cizích serverů odpovídat prošlými záznamy.
+stale-answer-ttl|TTL prošlých odpovědí (v sekundách).
+stale-cache-enable|Uchovávat prošlé záznamy v cache.
+stale-refresh-time|Jak dlouho vracet prošlé záznamy před dalším pokusem.
+startup-notify-rate|Kolik NOTIFY poslat za sekundu po startu.
+statistics-channels|Adresy, na kterých jsou dostupné statistiky přes HTTP.
+statistics-file|Soubor, kam zapisuje rndc stats.
+stderr|Zapisovat na chybový výstup.
+streams-per-connection|Nejvíce souběžných HTTP/2 proudů.
+suffix|Přípona vytvářených IPv6 adres.
+suppress-initial-notify|Neposílat NOTIFY po startu.
+synth-from-dnssec|Odvozovat negativní odpovědi z podepsaných záznamů v cache.
+syslog|Zapisovat do systémového logu.
+tcp-advertised-timeout|Časový limit TCP hlášený klientům.
+tcp-clients|Kolik klientů smí být najednou připojeno přes TCP.
+tcp-idle-timeout|Za jak dlouho zavřít nečinné TCP spojení.
+tcp-initial-timeout|Jak dlouho čekat na první zprávu v TCP.
+tcp-keepalive|Posílat volbu EDNS TCP keepalive.
+tcp-keepalive-timeout|Limit nečinnosti při použití TCP keepalive.
+tcp-listen-queue|Délka fronty čekajících TCP spojení.
+tcp-only|Komunikovat se serverem jen přes TCP.
+tcp-receive-buffer|Velikost přijímací vyrovnávací paměti TCP.
+tcp-send-buffer|Velikost odesílací vyrovnávací paměti TCP.
+tkey-dhkey|Klíč Diffie-Hellman pro TKEY.
+tkey-domain|Doména připojená ke jménům klíčů TKEY.
+tkey-gssapi-credential|Přihlašovací údaj pro GSS-TSIG.
+tkey-gssapi-keytab|Soubor keytab pro GSS-TSIG.
+tls|Nastavení šifrovaného spojení.
+tls-port|Port pro DNS přes TLS.
+transfer-format|Zda do jedné zprávy při přenosu vložit více záznamů.
+transfer-message-size|Největší velikost zprávy při přenosu zóny.
+transfer-source|Místní IPv4 adresa pro příchozí přenosy zón.
+transfer-source-v6|Místní IPv6 adresa pro příchozí přenosy zón.
+transfers|Počet souběžných přenosů z tohoto serveru.
+transfers-in|Počet souběžných příchozích přenosů.
+transfers-out|Počet souběžných odchozích přenosů.
+transfers-per-ns|Počet souběžných příchozích přenosů z jednoho serveru.
+trust-anchor-telemetry|Denně hlásit, které kořenové klíče server používá.
+trust-anchors|Kořeny důvěry pro DNSSEC.
+trusted-keys|Zastaralé, použijte trust-anchors.
+try-tcp-refresh|Při selhání UDP zkusit obnovu zóny přes TCP.
+type|Druh zóny.
+udp-receive-buffer|Velikost přijímací vyrovnávací paměti UDP.
+udp-send-buffer|Velikost odesílací vyrovnávací paměti UDP.
+unix|Řídicí kanál na unixovém socketu.
+update-check-ksk|Rozlišovat klíče KSK a ZSK při podepisování.
+update-policy|Podrobná pravidla pro dynamické změny.
+update-quota|Kolik dynamických změn zpracovat najednou.
+use-alt-transfer-source|Zda používat náhradní zdrojové adresy.
+use-v4-udp-ports|Porty použitelné jako zdrojové pro UDP/IPv4.
+use-v6-udp-ports|Porty použitelné jako zdrojové pro UDP/IPv6.
+v6-bias|O kolik milisekund zvýhodnit IPv6 servery.
+validate-except|Domény, u kterých se DNSSEC neověřuje.
+version|Odpověď na dotaz version.bind.
+view|Pohled: jiné odpovědi pro různé klienty.
+window|Za kolik sekund se počítá omezení odpovědí.
+zero-no-soa-ttl|Vracet nulové TTL u SOA v negativních odpovědích.
+zero-no-soa-ttl-cache|Neukládat negativní odpovědi na dotazy SOA.
+zone|Zóna.
+zone-propagation-delay|Za jak dlouho se změna zóny rozšíří na všechny servery.
+zone-statistics|Jak podrobnou statistiku vést pro zóny.
+in-view|Použije zónu definovanou v jiném pohledu.

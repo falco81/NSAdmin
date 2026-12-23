@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.tar.gz
+*.log
+.DS_Store
+.idea/
+.vscode/
+# never commit keys, passwords or database dumps
+*.key
+*.pem
+*.sql
+aerie.toml

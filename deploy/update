@@ -1,0 +1,14 @@
+#!/opt/aerie/venv/bin/python
+"""Checks zones, raises serials, reloads BIND and loads the changes into the database (Aerie).
+
+  update                 raise the serial in every zone, like the original script
+  update --changed       raise the serial only in zones that changed
+  update --no-bump       leave serials alone
+  update -m "note"       a note for the history
+"""
+import sys
+
+sys.path.insert(0, "/opt/aerie/app")
+from aerie.update import main
+
+sys.exit(main())
