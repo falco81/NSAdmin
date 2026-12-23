@@ -71,6 +71,14 @@ sudo firewall-cmd --reload
 
 ## Upgrade
 
+An administrator opens Settings, tab Updates, and clicks Check for updates. Newer versions are listed with their changes and a button to install them. The web is unavailable for a few seconds, BIND and nginx keep running, and files edited by hand stay as they are. If the new version does not start, the previous one comes back.
+
+The application downloads the list of versions and packages from the folder `release` of this repository. If the releases move elsewhere, change the update address on the same page. It is the address of the folder that contains `index.json`.
+
+Every package is signed with Ed25519. `aerie-agent` installs it only if the signature matches the key in `/opt/aerie/app/aerie/release.pub` and the version is newer than the installed one. A different update address cannot get around this. `journalctl -u aerie-update` shows the log.
+
+Versions up to 1.4.1 have no updates from the web. Upgrade them once from the command line, which also works any time later:
+
 ```bash
 cd NSAdmin
 git pull
@@ -174,7 +182,8 @@ The server is Python (Starlette), the interface is Preact with htm and has no bu
 aerie/            application, the interface is in aerie/static
 deploy/           services, nginx site, update script, Python packages
 tests/            tests and an invented DNS server to run them on
-tools/            BIND option list and translation check
+tools/            BIND option list, translation check and building of releases
+release/          signed packages for updates from the web
 ```
 
 The tests do not need BIND or a database:
@@ -184,10 +193,31 @@ python3.14 -m venv .venv
 .venv/bin/pip install --require-hashes -r deploy/requirements.txt
 .venv/bin/python tests/test_core.py
 .venv/bin/python tests/test_backup.py
+.venv/bin/python tests/test_release.py
 .venv/bin/python tools/check_i18n.py
 ```
 
 The interface texts are in English in the code, the Czech translation is in `aerie/static/js/cs.js`.
+
+### Releasing a version
+
+Every change of the application gets a new version, and `tools/release.py check` in the automatic checks fails without it.
+
+1. Raise `__version__` in `aerie/__init__.py`.
+2. Describe the changes in English and Czech in `tools/changes.json`.
+3. Build and sign the package, then commit everything including `release/`:
+
+```bash
+.venv/bin/python tools/release.py build --key /path/outside/the/repository/aerie-release-private.pem
+```
+
+The private key must never be in the repository. The tool refuses a key stored inside it and stops if it finds any private key among the files.
+
+A signature can also be verified without the application:
+
+```bash
+openssl pkeyutl -verify -pubin -inkey aerie/release.pub -rawin -in release/aerie-1.5.0.tar.gz -sigfile release/aerie-1.5.0.tar.gz.sig
+```
 
 ## License
 

@@ -1,0 +1,11 @@
+# Started by aerie-agent when an administrator installs a new version. It verifies the signed package once more.
+[Unit]
+Description=Aerie DNS console, installation of a new version
+After=mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/aerie/venv/bin/python -m aerie.release
+Environment=PYTHONPATH=/opt/aerie/app PYTHONDONTWRITEBYTECODE=1 HOME=/root
+TimeoutStartSec=infinity
+PrivateTmp=yes

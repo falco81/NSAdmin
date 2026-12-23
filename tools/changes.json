@@ -1,0 +1,14 @@
+{
+  "1.5.0": {
+    "en": [
+      "Updates from the web: Settings, tab Updates, checks for a new version and installs it.",
+      "Every package is signed. The signature is verified before the installation and a version that does not start is replaced by the previous one.",
+      "The address where new versions are looked for can be changed."
+    ],
+    "cs": [
+      "Aktualizace z webu: Nastavení, záložka Aktualizace, zkontroluje novou verzi a nainstaluje ji.",
+      "Každý balíček je podepsaný. Podpis se ověřuje před instalací a verzi, která se nespustí, nahradí předchozí.",
+      "Adresu, kde se hledají nové verze, jde změnit."
+    ]
+  }
+}

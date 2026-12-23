@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import threading
 
-from . import conffile
+from . import conffile, release
 from .config import cfg
 
 LOCK = threading.RLock()
@@ -434,6 +434,18 @@ def op_dump_zone(a):
     raise AgentError(out.strip() or "cannot read the zone")
 
 
+def op_update(a):
+    """Starts the installation of a signed package. The signature is verified here, whatever the web application says."""
+    with LOCK:
+        release.stage(str(a["version"]), base64.b64decode(a["package"]), base64.b64decode(a["signature"]))
+    return {"ok": True}
+
+
+def op_update_status(_):
+    with LOCK:
+        return release.status()
+
+
 def op_ping(_):
     return {"pong": True}
 
@@ -471,7 +483,7 @@ class Handler(socketserver.StreamRequestHandler):
             line = self.rfile.readline(64 * 1024 * 1024)
             req = json.loads(line)
             res = {"ok": True, "result": OPS[req["op"]](req.get("args", {}))}
-        except (AgentError, conffile.ConfError) as e:
+        except (AgentError, conffile.ConfError, release.ReleaseError) as e:
             res = {"ok": False, "error": str(e)}
         except KeyError as e:
             res = {"ok": False, "error": f"bad request: {e}"}

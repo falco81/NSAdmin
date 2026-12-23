@@ -6,6 +6,7 @@ import { FAMILIES, family, RR, rrInfo } from "./rr.js";
 import { openEditor } from "./editor.js";
 import { openReview } from "./review.js";
 import { Mikrotik } from "./dhcp.js";
+import { Update } from "./update.js";
 import { ScanBtn, ScanSettings } from "./scan.js";
 import { utc, segText, addLease, norm6 } from "./network.js";
 import { BlockEditor, grammar, aclNames } from "./conf.js";
@@ -307,7 +308,7 @@ export function History({ path, open }) {
 
 // -------------------------------------------------------------------- account
 export function Admin({ q }) {
-  const tab = q.tab || "account"; return html`<div class="head"><div><h1>${t("Settings")}</h1></div></div><${Tabs} v=${tab} set=${k => go("/settings?tab=" + k, true)} tabs=${[["account", t("My account")], can("admin") && ["users", t("Users")], can("admin") && ["mikrotik", "MikroTik"], can("admin") && ["scan", t("Scan")], can("admin") && ["backup", t("Backup")], can("admin") && ["audit", t("Activity")]]}/>${tab === "users" || tab === "audit" ? html`<${Users} audit=${tab === "audit"}/>` : tab === "mikrotik" ? html`<${Mikrotik}/>` : tab === "scan" ? html`<${ScanSettings}/>` : tab === "backup" ? html`<${Backup}/>` : html`<${Account}/>`}`;
+  const tab = q.tab || "account"; return html`<div class="head"><div><h1>${t("Settings")}</h1></div></div><${Tabs} v=${tab} set=${k => go("/settings?tab=" + k, true)} tabs=${[["account", t("My account")], can("admin") && ["users", t("Users")], can("admin") && ["mikrotik", "MikroTik"], can("admin") && ["scan", t("Scan")], can("admin") && ["backup", t("Backup")], can("admin") && ["update", t("Updates")], can("admin") && ["audit", t("Activity")]]}/>${tab === "users" || tab === "audit" ? html`<${Users} audit=${tab === "audit"}/>` : tab === "mikrotik" ? html`<${Mikrotik}/>` : tab === "scan" ? html`<${ScanSettings}/>` : tab === "backup" ? html`<${Backup}/>` : tab === "update" ? html`<${Update}/>` : html`<${Account}/>`}`;
 }
 function Account() {
   const [o, so] = useState(""), [p, sp] = useState(""), [p2, s2] = useState(""); const go1 = async e => { e.preventDefault(); try { await api("/me", { old: o, password: p }); toast(t("Password changed. Other sessions were signed out.")); so(""); sp(""); s2(""); } catch (x) { fail(x); } };

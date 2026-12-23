@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.woff2 binary
 *.png binary
+# signed, must stay byte for byte the same
+release/** -text
 # byte for byte test data
 tests/sample/** -text

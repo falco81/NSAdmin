@@ -11,4 +11,8 @@ venv/
 *.key
 *.pem
 *.sql
+aerie-release-private*
+*release-keys*
+# signed packages of the application
+!release/*.tar.gz
 aerie.toml

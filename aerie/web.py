@@ -1,6 +1,7 @@
 """HTTP API and static files. Runs unprivileged behind nginx on a unix socket."""
 from __future__ import annotations
 
+import base64
 import contextlib
 import csv
 import functools
@@ -25,7 +26,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, conffile, core, dhcp, qlog, routeros, scan, tools
+from . import __version__, agent, backup as backups, conffile, core, dhcp, qlog, release, routeros, scan, tools
 from .config import cfg
 from .store import connect, version_text
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
@@ -124,7 +125,7 @@ def api(role: str | None = "viewer", body: bool = False):
                 return js({"error": m, **({"code": "drift"} if m.startswith("conflict:") else {})}, 409 if m.startswith("conflict:") else 422)
             except routeros.Untrusted as e:
                 return js({"error": str(e), "code": "untrusted", "cert": e.cert, "changed": e.changed}, 409)
-            except (ZoneError, backups.BackupError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
+            except (ZoneError, backups.BackupError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
                 return js({"error": str(e)}, 422)
             except (KeyError, TypeError) as e:
                 import traceback
@@ -946,6 +947,59 @@ def backup_delete(req, d):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ updates
+
+def update_url(db) -> str:
+    return backups.get(db, "update_url", {}).get("url") or release.DEFAULT_URL
+
+
+@api("admin")
+def update_view(req):
+    with connect() as db:
+        url, last = update_url(db), backups.get(db, "update_check", {})
+    if last.get("url") != url:                                   # found at another address
+        last = {}
+    try:
+        st = agent.call("update_status")
+    except agent.AgentError:                                     # it restarts during an update
+        st = {}
+    now = release.number(__version__)
+    return {"version": __version__, "url": url, "default_url": release.DEFAULT_URL, "at": last.get("at"),
+            "versions": [v for v in last.get("versions", []) if release.number(v["version"]) > now], "status": st}
+
+
+@api("admin", body=True)
+def update_check(req, d):
+    with connect() as db:
+        url = update_url(db)
+    found = release.available(url)
+    with connect() as db:
+        backups.put(db, "update_check", {"url": url, "at": int(time.time()), "versions": found})
+    return {"found": len(found)}
+
+
+@api("admin", body=True)
+def update_settings(req, d):
+    url = release.clean_url(d.get("url") or release.DEFAULT_URL)
+    with connect() as db:
+        # the default is not stored, so that it follows the application
+        backups.put(db, "update_url", {"url": "" if url == release.DEFAULT_URL else url})
+        db.audit(req.state.user["name"], client_ip(req), "update.settings", url)
+    return {"ok": True}
+
+
+@api("admin", body=True)
+def update_install(req, d):
+    v = str(d["version"])
+    with connect() as db:
+        url = update_url(db)
+    data, sig = release.download(url, v)
+    agent.call("update", version=v, package=base64.b64encode(data).decode(), signature=base64.b64encode(sig).decode())
+    with connect() as db:
+        db.audit(req.state.user["name"], client_ip(req), "update.install", f"{__version__} -> {v}")
+    return {"ok": True}
+
+
 def parse_import(fmt: str, text: str, zone: str) -> list[dict]:
     text = text.lstrip("\ufeff")
     if fmt == "auto":
@@ -1144,6 +1198,7 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/history", history), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
     R("/backups", backup_list), R("/backups", backup_settings, "POST"), R("/backups/run", backup_run, "POST"), R("/backups/{name}", backup_download),
     R("/backups/{name}/delete", backup_delete, "POST"), R("/backup", backup), R("/backup", restore_backup, "POST"),
+    R("/update", update_view), R("/update", update_settings, "POST"), R("/update/check", update_check, "POST"), R("/update/install", update_install, "POST"),
     R("/traffic", traffic), R("/querylog", querylog), R("/querylog/detail", querylog_detail), R("/querylog.csv", querylog_csv), R("/collection", collection),
     R("/collection", collection_settings, "POST"), R("/collection/clear", collection_clear, "POST"),
     R("/scan", scan_status), R("/scan", scan_settings, "POST"), R("/scan/run", scan_run, "POST"), R("/scan/stop", scan_stop, "POST"), R("/scan/progress", scan_progress),
