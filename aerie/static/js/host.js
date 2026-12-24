@@ -3,7 +3,8 @@ import { html, useState, useEffect, useRef, Ico, Btn, Type, In, Sel, Layer, Note
 import { t, ago, nf } from "./i18n.js";
 import { S, api, set, can, go, stage, zoneOf, relName, draftRequest, clearDraft, refresh } from "./state.js";
 import { reverseName, ip6 } from "./rr.js";
-import { segText, utc, labelOf } from "./network.js";
+import { segText, utc, labelOf, big6, str6 } from "./network.js";
+import { split6 } from "./map.js";
 import { openReview } from "./review.js";
 
 const same = (a, b) => (a || "").replace(/\.$/, "").toLowerCase() === (b || "").replace(/\.$/, "").toLowerCase();
@@ -43,8 +44,9 @@ function Strip({ ip, move }) {
     const p = ip.split("."), i = +p.pop(), net = p.join("."), n = m.nets.find(x => x.net === net) || { hosts: {} }, from = Math.max(1, Math.min(i - 7, 240));
     for (let k = from; k < from + 15; k++) { const h = n.hosts[k], x = n.dhcp?.leases[k] || n.dhcp?.arp[k]; cells.push({ ip: `${net}.${k}`, l: k, c: h ? h.a.length && h.ptr.length ? "full" : "half" : x ? "lent" : "", n: h ? bare(h.a[0]?.name || h.ptr[0]?.name || "").split(".")[0] : n.dhcp?.leases[k]?.host || n.dhcp?.arp[k]?.name || t("free") }); }
   } else if (m) {
-    const n = m.nets6.find(x => x.hosts.some(h => h.ip === ip)), i = n ? n.hosts.findIndex(h => h.ip === ip) : -1, from = Math.max(0, Math.min(i - 5, (n?.hosts.length || 0) - 11));
-    cells = (n?.hosts || []).slice(from, from + 11).map(h => ({ ip: h.ip, l: ":" + h.ip.split(":").pop(), c: h.a.length && h.ptr.length ? "full" : h.a.length || h.ptr.length ? "half" : "lent", n: bare(h.a[0]?.name || h.ptr[0]?.name || h.dev?.name || "").split(".")[0] }));
+    const v = big6(ip), net = str6(v >> 64n << 64n), hosts = m.nets6.find(x => x.net === net)?.hosts || [], by = new Map(hosts.map(h => [h.ip, h])), sec = v >> 8n << 8n, last = Number(v & 255n), from = Math.max(0, Math.min(last - 5, 245));
+    const near = split6({ hosts }).alone.some(h => h.ip === ip) ? hosts.slice(Math.max(0, Math.min(hosts.findIndex(h => h.ip === ip) - 5, hosts.length - 11))).slice(0, 11).map(h => h.ip) : [...Array(11).keys()].map(k => str6(sec + BigInt(from + k)));
+    cells = near.map(x => { const h = by.get(x); return { ip: x, l: ":" + (x.split(":").pop() || "0"), c: !h ? "" : h.a.length && h.ptr.length ? "full" : h.a.length || h.ptr.length ? "half" : "lent", n: bare(h?.a[0]?.name || h?.ptr[0]?.name || h?.dev?.name || "").split(".")[0] || t("free") }; });
   }
   return html`<nav class="strip" aria-label=${t("Nearby addresses")}>${cells.map(c => html`<button type="button" key=${c.ip} class=${"addr " + c.c + (c.ip === ip ? " here" : "")} aria-current=${c.ip === ip ? "true" : undefined} title=${`${c.ip}\n${c.n}`} onClick=${() => c.ip !== ip && move(c.ip)}>${c.l}</button>`)}</nav>`;
 }
@@ -54,7 +56,7 @@ let uid = 0;
 export function HostSheet({ ip, name, close }) {
   const d = useAddress(ip), dirty = useRef(false);
   const guard = async f => { if (dirty.current && !await confirm({ title: t("Leave without saving?"), text: t("The changes you made here are not in the draft yet."), yes: t("Leave"), danger: true })) return; dirty.current = false; f(); };
-  const move = x => guard(() => set({ host: { ...S.host, ip: x, name: "" } })), shut = () => guard(close);
+  const move = x => guard(() => set({ host: { ...S.host, ip: x, name: "" } })), shut = then => guard(() => { close(); if (typeof then === "function") then(); });
   if (!d || d.error) return html`<${Layer} kind="drawer" cls="host" title=${ip} close=${close}>${d?.error ? html`<${Note} kind="bad"><p>${d.error}</p></${Note}>` : html`<${Load}/>`}</${Layer}>`;
   return html`<${Sheet} key=${ip + S.rev} d=${withDraft(d)} preset=${name} close=${close} shut=${shut} move=${move} dirty=${dirty}/>`;
 }
@@ -62,6 +64,7 @@ const badTtl = x => x && !/^(\d+[smhdw]?)+$/i.test(x), badName = x => /[\s;()"]/
 const Name = ({ fq, zone }) => { const f = bare(fq), z = "." + zone; return html`<span class="mono fq">${zone && f.toLowerCase().endsWith(z.toLowerCase()) ? html`<b>${f.slice(0, -z.length)}</b><span class="faint">${f.slice(-z.length)}</span>` : html`<b>${f}</b>`}</span>`; };
 
 function Sheet({ d, preset, close, shut, move, dirty }) {
+  const toMap = () => shut(() => go(`/addresses/${d.ip.includes(":") ? str6(big6(d.ip) >> 64n << 64n) : d.ip.replace(/\.\d+$/, "")}?at=${d.ip}`));
   const ed = can("editor"), six = d.ip.includes(":"), A = six ? "AAAA" : "A", dv = d.device, ls = d.lease, rz = d.reverse, zones = S.zones.filter(z => z.type === "master" && !z.builtin && z.file_id && !z.name.endsWith(".arpa"));
   const sug = preset || (dv && !dv.own ? labelOf(dv) : ""), used = d.records.length || d.ptr.length;
   // rows: existing A records. ptrs: PTR records, `link` ties one to the name it translates to, so both change together. news: forms for new records.
@@ -94,7 +97,7 @@ function Sheet({ d, preset, close, shut, move, dirty }) {
   const Acts = ({ x, set: f, name, dead, kill, back }) => ed && html`<span class="na">${dead ? html`<${Btn} kind="quiet" cls="s sq" icon="undo-2" label=${t("Undo")} onClick=${back}/>` : html`<${Btn} kind="quiet" cls="s sq" icon=${x.open ? "check" : "pencil"} label=${x.open ? t("Done") : t("Edit {x}", { x: name })} onClick=${() => up(f, x.k, { open: !x.open })}/><${Btn} kind="quiet" cls="s sq" icon="trash-2" label=${t("Delete {x}", { x: name })} onClick=${kill}/>`}</span>`;
   const Err = ({ e }) => e ? html`<p class="bad small" role="alert">${e}</p>` : null;
   return html`<${Layer} kind="drawer" cls="host" close=${shut}>
-    <div class="hh"><div class="row between"><div class="hip"><h2>${d.ip}</h2><p class="small dim">${segText(d.segments) && html`<b>${segText(d.segments)}</b>`}${dv ? html`<span class="st"><i class=${"dot" + (dv.online ? " on" : "")}></i>${dv.online ? t("online") : dv.last ? t("Last seen {d}", { d: ago(utc(dv.last)) }) : t("not seen yet")}</span>` : null}</p></div><${Btn} kind="quiet" cls="sq" icon="x" label=${t("Close")} onClick=${shut}/></div><${Strip} ip=${d.ip} move=${move}/></div>
+    <div class="hh"><div class="row between"><div class="hip"><h2>${d.ip}</h2><p class="small dim">${segText(d.segments) && html`<b>${segText(d.segments)}</b>`}${dv ? html`<span class="st"><i class=${"dot" + (dv.online ? " on" : "")}></i>${dv.online ? t("online") : dv.last ? t("Last seen {d}", { d: ago(utc(dv.last)) }) : t("not seen yet")}</span>` : null}</p></div><span class="row"><${Btn} kind="quiet" cls="sq" icon="grid-3x3" label=${t("Show in the address map")} onClick=${toMap}/><${Btn} kind="quiet" cls="sq" icon="x" label=${t("Close")} onClick=${shut}/></span></div><${Strip} ip=${d.ip} move=${move}/></div>
     <div class="ob">
       ${!used ? html`<p class="hs"><${Ico} n="info"/>${dv || ls ? t("The address is in use, but DNS does not know it.") : d.pool ? t("Free, but in a DHCP range, so the router may give it to another device.") : t("This address is free.")}</p>` : null}
       ${rows.length || ptrs.length ? html`<section class="rs a"><div class="rh"><div><h3>${t("Names that lead to this address")}</h3><p class="small dim">${t("Who asks for the name gets {ip}.", { ip: d.ip })}</p></div>${ed && html`<${Btn} cls="s" icon="plus" onClick=${() => add("", true)}>${t("Add a name")}</${Btn}>`}</div>

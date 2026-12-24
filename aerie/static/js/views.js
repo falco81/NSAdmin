@@ -1,14 +1,14 @@
 import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, Area, Sel, Check, Seg, Tabs, Layer, Empty, Note, Code, State, Diff, Load, useApi, toast, fail, confirm, copy, download, pickFile } from "./ui.js";
 import { t, tn, lang, dt, ago, nf } from "./i18n.js";
-import { useHover } from "./host.js";
+import { AddressGrid, Legend, NetGrid, NetGrid6, Map6, net6 } from "./map.js";
 import { openHost, S, api, set, go, can, ops, stage, unstage, refresh, draftCount, clearDraft, draftRequest, zoneOf, relName, checkDrift } from "./state.js";
 import { FAMILIES, family, RR, rrInfo } from "./rr.js";
 import { openEditor } from "./editor.js";
 import { openReview } from "./review.js";
 import { Mikrotik } from "./dhcp.js";
 import { Update } from "./update.js";
-import { ScanBtn, ScanSettings } from "./scan.js";
-import { utc, segText, addLease, norm6 } from "./network.js";
+import { ScanSettings } from "./scan.js";
+import { utc, addLease } from "./network.js";
 import { BlockEditor, grammar, aclNames } from "./conf.js";
 
 const zoneIcon = z => z.type === "forward" ? "arrow-left-right" : z.name.endsWith(".arpa") ? "undo-2" : z.type === "slave" ? "copy" : "globe";
@@ -18,21 +18,6 @@ export const niceZone = z => /^(\d+\.)+in-addr\.arpa$/.test(z.name) ? (p => p.co
 const shortNet = z => niceZone(z) || z.name;
 
 // ------------------------------------------------------------------ overview
-/** The VLAN line; it stays empty when unknown, so the grids in a row line up. */
-const Seg4 = ({ n }) => { const x = segText(n.segments); return html`<span class="vl cut" title=${[x, ...n.segments.map(a => a.comment)].filter(Boolean).join("\n")}>${x || "\u00a0"}</span>`; };
-export function NetGrid({ n, onClick, named }) {
-  const c = []; for (let i = 0; i < 256; i++) { const h = n.hosts[i], x = (i % 16) * 10 + 2, y = (i >> 4) * 10 + 2; const full = h && h.a.length && h.ptr.length, dl = !h && (n.dhcp?.leases[i] || n.dhcp?.arp[i]); if (dl) { c.push(html`<rect key=${i} x=${x} y=${y} width="8" height="8" rx="1.6" class=${n.dhcp.leases[i] && !n.dhcp.leases[i].static ? "cell4" : "cell3"}/>`); continue; } c.push(html`<rect key=${i} x=${h && !full ? x + .75 : x} y=${h && !full ? y + .75 : y} width=${h && !full ? 6.5 : 8} height=${h && !full ? 6.5 : 8} rx="1.6" class=${!h ? "cell0" : full ? "cell1" : "cell2"}/>`); }
-  return html`<button type="button" class="net" onClick=${onClick} aria-label=${t("{n}: {k} addresses in use", { n: n.net + ".0/24", k: Object.keys(n.hosts).length })}><span class="row between"><span class="t">${n.net}</span><span class="faint small num">${Object.keys(n.hosts).length}</span></span>${named && html`<${Seg4} n=${n}/>`}<svg viewBox="0 0 162 162" aria-hidden="true">${c}</svg></button>`;
-}
-/** A /64 is too large to draw whole, so there is one cell per address in use. */
-const state6 = h => h.a.length && h.ptr.length ? 1 : h.a.length || h.ptr.length ? 2 : 3;
-const used6 = n => n.hosts.filter(h => h.a.length || h.ptr.length).length;
-function NetGrid6({ n, onClick, named }) {
-  const rows = Math.max(2, Math.ceil(n.hosts.length / 16));
-  return html`<button type="button" class="net six" onClick=${onClick} aria-label=${t("{n}: {k} addresses in use", { n: n.net + "/64", k: used6(n) })}><span class="row between"><span class="t">${n.net}</span><span class="faint small num">${used6(n)}</span></span>${named && html`<${Seg4} n=${n}/>`}<svg viewBox=${`0 0 162 ${rows * 10 + 2}`} aria-hidden="true">${n.hosts.map((h, i) => { const k = state6(h), o = k === 2 ? .75 : 0; return html`<rect key=${h.ip} x=${(i % 16) * 10 + 2 + o} y=${(i >> 4) * 10 + 2 + o} width=${8 - 2 * o} height=${8 - 2 * o} rx="1.6" class=${"cell" + k}/>`; })}</svg></button>`;
-}
-const Legend = () => html`<div class="legend">${S.dhcp?.devices.length ? html`<span><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.6" class="cell3"/></svg>${t("only on the network")}</span><span><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.6" class="cell4"/></svg>${t("only on the network, dynamic")}</span>` : null}<span><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.6" class="cell1"/></svg>${t("name and reverse record")}</span><span><svg viewBox="0 0 10 10"><rect x="1.75" y="1.75" width="6.5" height="6.5" rx="1.6" class="cell2"/></svg>${t("only one of them")}</span><span><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.6" class="cell0"/></svg>${t("free")}</span></div>`;
-
 export function QChart({ data }) {
   const ref = useRef(), [w, sw] = useState(700), [h, sh] = useState(null);
   useEffect(() => { const o = new ResizeObserver(e => sw(Math.max(280, e[0].contentRect.width))); o.observe(ref.current); return () => o.disconnect(); }, []);
@@ -61,7 +46,7 @@ export function Overview() {
     const rows = sec.data?.zones || [], servers = [...new Set(rows.flatMap(z => Object.keys(z.secondaries)))];
     return html`<div class="head"><div><h1>${i.running ? t("{h} is answering", { h: i.hostname }) : t("BIND is not running")}</h1><p>${tn(own.length, "zone")}, ${tn(recs, "record")}${i.running ? html`. ${t("BIND {v}, running for {d}.", { v: i.version?.match(/[\d.]+/)?.[0] || "", d: ago(i.boot_time, true) })}` : html`. <span class="bad">${i.error || i.raw}</span>`}</p></div>
       ${can("editor") && html`<div class="row"><${Btn} kind="primary" icon="plus" onClick=${() => openEditor({})}>${t("New record")}</${Btn}></div>`}</div>
-    <section class="stack"><div class="row between wrap"><h2>${t("Address space")}</h2><${Legend}/></div><div class="nets">${nets.map(n => html`<${NetGrid} named=${nets.some(x => x.segments.length)} key=${n.net} n=${n} onClick=${() => go("/addresses/" + n.net)}/>`)}</div>${nets6.length ? html`<h3 class="sub">IPv6 <span class="faint small">${t("one square is one address in use")}</span></h3><div class="nets wide">${nets6.map(n => html`<${NetGrid6} named=${nets6.some(x => x.segments.length)} key=${n.net} n=${n} onClick=${() => go("/addresses/" + n.net)}/>`)}</div>` : null}</section>
+    <section class="stack"><div class="row between wrap"><h2>${t("Address space")}</h2><${Legend}/></div><div class="nets">${nets.map(n => html`<${NetGrid} named=${nets.some(x => x.segments.length)} key=${n.net} n=${n} onClick=${() => go("/addresses/" + n.net)}/>`)}</div>${nets6.length ? html`<h3 class="sub">IPv6 <span class="faint small">${t("the busiest 256 addresses of each network")}</span></h3><div class="nets">${nets6.map(n => html`<${NetGrid6} named=${nets6.some(x => x.segments.length)} key=${n.net} n=${n} onClick=${() => go("/addresses/" + n.net)}/>`)}</div>` : null}</section>
     <div class="cols"><div class="stack" style="gap:1.5rem"><${Traffic}/>
       <section class="panel"><div class="ph"><h2>${t("Recent changes")}</h2><a href="/history">${t("Whole history")}</a></div>${changes.map(c => html`<${ChangeRow} c=${c} key=${c.id}/>`)}</section></div>
     <div class="stack" style="gap:1.5rem"><section class="panel"><div class="ph"><h2>${t("Secondary servers")}</h2><${Btn} cls="s sq" kind="quiet" icon="refresh-cw" label=${t("Check again")} onClick=${sec.reload}/></div><div class="pb stack-s">${!sec.data ? html`<p class="dim">${t("Comparing serials")}</p>` : !servers.length ? html`<p class="dim">${t("No secondary servers are configured.")}</p>` : servers.map(ip => { const l = rows.filter(z => ip in z.secondaries), ok = l.filter(z => z.secondaries[ip] === z.primary), dead = l.every(z => z.secondaries[ip] === null), late = l.filter(z => !ok.includes(z)); const nm = nets.find(n => ip.startsWith(n.net + "."))?.hosts[ip.split(".").pop()]?.a[0]?.name;
@@ -191,44 +176,6 @@ function Import({ z, close }) {
     <${Seg} v=${src} set=${ss} opts=${[["text", t("File or text")], ["axfr", t("From another server")]]}/>
     ${src === "text" ? html`<${Field} label=${t("Zone file, CSV or JSON")} hint=${t("CSV needs the columns name, ttl, type, value and comment.")}><${Area} mono rows="10" v=${x} set=${sx}/></${Field}><div><${Btn} icon="upload" onClick=${() => pickFile(".zone,.rev,.txt,.db,.csv,.json", f => f.text().then(sx))}>${t("Choose a file")}</${Btn}></div>` : html`<div class="grid2"><${Field} label=${t("Server that allows a transfer (AXFR)")}><${In} mono v=${srv} set=${sv}/></${Field}><${Field} label=${t("TSIG key (optional)")} hint="hmac-sha256:name:secret"><${In} mono v=${key} set=${sk}/></${Field}></div>`}
     <div class="stack-s"><label class="check"><input type="radio" checked=${mode === "merge"} onChange=${() => sm("merge")}/><span>${t("Add missing records, keep the rest")}</span></label><label class="check"><input type="radio" checked=${mode === "replace"} onChange=${() => sm("replace")}/><span>${t("Make the zone match exactly, delete the rest")}</span></label></div>${err && html`<${Note} kind="bad"><p>${err}</p></${Note}>`}</${Layer}>`;
-}
-
-// ----------------------------------------------------------------- addresses
-/** What the address map shows when the pointer rests on a cell. */
-function CellCard({ ip, h, l, d, pool }) {
-  const names = h ? h.a.map(x => x.name) : [], rev = h ? h.ptr.map(x => x.name) : [], up = l?.online || d?.online, kv = [l ? ["DHCP", html`<${Ico} n=${l.static ? "lock" : "refresh-cw"} cls="lk"/>${l.static ? t("reservation") : t("dynamic address")}`] : pool && ["DHCP", t("In a DHCP range")], (n => n && n !== (l?.mac || d?.mac) && [t("Device"), n])(d?.own ? t("router") : l?.host || l?.comment || d?.name), d?.vendor && [t("Made by"), d.vendor], (l?.mac || d?.mac) && ["MAC", html`<span class="mono">${l?.mac || d.mac}</span>`], d?.services?.length && [t("Services"), d.services.join(", ")], d && !up && d.last && [t("Seen"), ago(utc(d.last))]].filter(Boolean);
-  return html`<div class="row between"><b class="mono">${ip}</b>${d || l ? html`<span class="small dim"><i class=${"dot" + (up ? " on" : "")}></i> ${up ? t("online") : t("offline")}</span>` : null}</div>
-    ${h ? html`<ul>${names.slice(0, 8).map(n => html`<li><${Type} v="A"/><span class="mono cut">${n}</span></li>`)}${names.length > 8 && html`<li><span></span><span class="faint">+${names.length - 8}</span></li>`}${rev.map(n => html`<li><${Type} v="PTR"/><span class="mono cut">${n}</span></li>`)}</ul>` : null}
-    ${h && !names.length && html`<p class="small warn">${t("No name leads here.")}</p>`}${h && !rev.length && html`<p class="small warn">${t("There is no PTR record.")}</p>`}${!h && !d && !l && html`<p class="small dim">${pool ? t("Nobody has it now.") : t("Free, click to add a record")}</p>`}
-    ${kv.length ? html`<dl>${kv.map(([x, y]) => html`<dt>${x}</dt><dd>${y}</dd>`)}</dl>` : null}`;
-}
-export function AddressGrid({ net }) {
-  const s = useApi(() => api("/ipmap"), [S.rev]), [f, sf] = useState(""), [only, so] = useState("all"), at = s.data?.nets.find(x => x.net === net), pool = i => at?.dhcp?.pools.some(([a, b]) => i >= a && i <= b);
-  const [hov, card] = useHover(i => html`<${CellCard} ip=${`${net}.${i}`} h=${at?.hosts[i]} l=${at?.dhcp?.leases[i]} d=${at?.dhcp?.arp[i]} pool=${pool(i)}/>`);
-  return html`<${State} s=${s}>${() => { const n = s.data.nets.find(x => x.net === net) || { net, hosts: {} }; const name = h => h?.a[0]?.name || h?.ptr[0]?.name || "", fz = S.zones.find(z => z.type === "master" && !z.builtin && !z.name.endsWith(".arpa"));
-    const dh = n.dhcp, inPool = i => dh?.pools.some(([a, b]) => i >= a && i <= b); const cells = []; for (let i = 0; i < 256; i++) { const h = n.hosts[i], dl = dh?.leases[i], up = dl?.online || dh?.arp[i]?.online, nm = name(h) || dl?.host || dl?.comment || dh?.arp[i]?.name || dh?.arp[i]?.mac || ""; if (f && !(nm + "." + i).toLowerCase().includes(f.toLowerCase()) || only === "free" && (h || dl || dh?.arp[i] || inPool(i) || i === 0 || i === 255) || only === "used" && !h && !dl && !dh?.arp[i] || only === "res" && !dl?.static || only === "dyn" && (!dl || dl.static) || only === "unk" && (h || !dl && !dh?.arp[i])) continue; const full = h && h.a.length && h.ptr.length;
-      cells.push(html`<button type="button" key=${i} class=${"addr" + (full ? " full" : h ? " half" : dl || dh?.arp[i] ? " lent" + (dl && !dl.static ? " dyn" : "") : "") + (inPool(i) ? " pool" : "")} data-i=${i} aria-label=${`${net}.${i} ${nm}`} onClick=${() => openHost(`${net}.${i}`)}><b><span class="no">${i}</span>${dl ? html`<${Ico} n=${dl.static ? "lock" : "refresh-cw"} cls="lk"/>` : null}${dl || dh?.arp[i] ? html`<i class=${"dot" + (up ? " on" : "")}></i>` : null}</b><span>${fz && nm.toLowerCase().endsWith("." + fz.name) ? nm.slice(0, -fz.name.length - 1) : nm}</span>${h && h.a.length > 1 ? html`<em>+${h.a.length - 1}</em>` : null}</button>`); }
-    return html`<div class="stack"><div class="row wrap"><div style="flex:1 0 170px;max-width:300px"><${In} v=${f} set=${sf} placeholder=${t("Filter")} aria-label=${t("Filter")}/></div><${Seg} v=${only} set=${so} label=${t("Show")} opts=${[["all", t("All")], ["used", t("In use")], ["free", t("Free")], dh && ["res", t("Reservations")], dh && ["dyn", t("Dynamic")], dh && ["unk", t("Not in DNS")]].filter(Boolean)}/><span class="grow"></span><${Legend}/></div>${dh ? html`<div class="legend"><span><${Ico} n="lock" cls="lk"/>${t("DHCP reservation")}</span><span><${Ico} n="refresh-cw" cls="lk"/>${t("dynamic address from DHCP")}</span><span><i class="dot on"></i>${t("online")}</span><span><i class="dot"></i>${t("offline")}</span><span><i class="hatch"></i>${t("DHCP range")}</span><a href="/network">${t("All devices")}</a></div>` : null}<div class="big" ...${hov}>${cells}</div>${card}</div>`; }}</${State}>`;
-}
-const net6 = z => /^([0-9a-f]\.){16}ip6\.arpa$/i.test(z.name) ? norm6(z.name.split(".").slice(0, 16).reverse().join("").match(/.{4}/g).join(":") + "::") : "";
-const Map6 = ({ net }) => { const s = useApi(() => api("/ipmap"), [S.rev]); return html`<${State} s=${s}>${() => html`<${List6} n=${s.data.nets6.find(x => x.net === net) || { net, hosts: [] }}/>`}</${State}>`; };
-/** Addresses of one IPv6 network. */
-export function List6({ n }) {
-  const [f, sf] = useState(""), [k, sk] = useState("all"), q = f.toLowerCase(), ed = can("editor");
-  const kinds = { all: () => true, half: h => state6(h) === 2, none: h => state6(h) === 3 }, rows = n.hosts.filter(h => kinds[k](h) && (!q || [h.ip, h.dev?.name, h.dev?.mac, ...h.a.map(x => x.name), ...h.ptr.map(x => x.name)].join(" ").toLowerCase().includes(q)));
-  const col = (l, x) => l.length ? l.map(r => html`<div>${r.name}</div>`) : html`<span class="tag faint">${x}</span>`;
-  return html`<div class="panel"><div class="filters"><${In} v=${f} set=${sf} placeholder=${t("Filter")} aria-label=${t("Filter")}/><${Seg} v=${k} set=${sk} label=${t("Show")} opts=${[["all", t("All")], ["half", t("Only one of them")], ["none", t("Not in DNS")]].map(([a, l]) => [a, `${l} ${n.hosts.filter(kinds[a]).length}`])}/><span class="grow"></span>${ed && html`<${Btn} icon="plus" onClick=${() => openEditor({ type: "AAAA", values: { ip: n.net } })}>${t("New record")}</${Btn}>`}</div>
-    <div class="tw"><table class="rec leases"><thead><tr><th>${t("Address")}</th><th>${t("Name")}</th><th>${t("Reverse record")}</th><th>${t("Device")}</th><th></th></tr></thead><tbody>${rows.map(h => html`<tr key=${h.ip} class="link" onClick=${() => openHost(h.ip)}><td class="nm"><span class="row">${h.dev && html`<i class=${"dot" + (h.dev.online ? " on" : "")} title=${h.dev.online ? t("online") : t("offline")}></i>`}<button type="button" class="link">${h.ip}</button></span></td><td class="val">${col(h.a, t("no name"))}</td><td class="val">${col(h.ptr, t("missing"))}</td><td class="ui small dim">${h.dev?.dhcp && html`<${Ico} n=${h.dev.dhcp === "static" ? "lock" : "refresh-cw"} cls="lk"/>`}${h.dev && (h.dev.own ? t("router") : h.dev.name || html`<span class="mono">${h.dev.mac}</span>`)}</td><td class="acts">${ed && !h.a.length && !h.dev?.own && html`<${Btn} cls="s" icon="plus" onClick=${() => openHost(h.ip)}>${t("Add to DNS")}</${Btn}>`}</td></tr>`)}</tbody></table></div>${!rows.length && html`<${Empty}>${n.hosts.length ? t("Nothing matches.") : t("No addresses yet.")}</${Empty}>`}</div>`;
-}
-/** Used means a DNS record, a lease or a device seen on the network; addresses in DHCP ranges are not offered as free. */
-const usage = c => { let n = 0, f = 0; for (let i = 1; i < 255; i++) { const d = c?.dhcp; if (c?.hosts[i] || d?.leases[i] || d?.arp[i]) n++; else if (!d?.pools.some(([a, b]) => i >= a && i <= b)) f++; } return { n, f }; };
-export function Addresses({ net }) {
-  const s = useApi(() => api("/ipmap"), [S.rev]);
-  return html`<${State} s=${s}>${() => {
-    const n = s.data.nets, m = s.data.nets6, want = net && decodeURIComponent(net), cur = want || n[0]?.net || m[0]?.net, c = n.find(x => x.net === cur), c6 = cur?.includes(":") && m.find(x => x.net === cur); if (!cur) return html`<${Empty}>${t("No addresses yet.")}</${Empty}>`;
-    const at = (c || c6)?.scan, scanned = at ? ` ${t("Scanned {d}.", { d: ago(utc(at)) })}` : "", pick = html`<div class="row wrap">${/:|^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(cur) && html`<${ScanBtn} nets=${[cur]} key=${cur}/>`}<div style="width:min(330px,100%)"><${Sel} aria-label=${t("Network")} v=${cur} set=${x => go("/addresses/" + x, true)} opts=${[...n.map(x => [x.net, `${x.net}.0/24${segText(x.segments) && `, ${segText(x.segments)}`} (${Object.keys(x.hosts).length})`]), ...m.map(x => [x.net, `${x.net}/64${segText(x.segments) && `, ${segText(x.segments)}`} (${used6(x)})`])]}/></div></div>`;
-    if (cur.includes(":")) return html`<div class="head"><div><h1 style="overflow-wrap:anywhere">${cur}/64</h1><p>${c6 && segText(c6.segments) && html`<b>${segText(c6.segments)}</b>. `}${t("{n} addresses in use.", { n: c6 ? used6(c6) : 0 })} ${c6?.temporary ? t("Temporary addresses of devices are not listed: {n}.", { n: c6.temporary }) : ""}${scanned}</p></div>${pick}</div>${c6 ? html`<${List6} n=${c6} key=${cur}/>` : null}`;
-    return html`<div class="head"><div><h1>${cur}.0/24</h1><p>${c && segText(c.segments) && html`<b>${segText(c.segments)}</b>. `}${t("{n} addresses in use, {f} free.", usage(c))} ${can("editor") ? t("Click an address to see it whole and edit it.") : ""}${scanned}</p></div>${pick}</div><${AddressGrid} net=${cur} key=${cur}/>`; }}</${State}>`;
 }
 
 // -------------------------------------------------------------------- health

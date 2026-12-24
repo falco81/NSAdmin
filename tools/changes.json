@@ -1,4 +1,16 @@
 {
+  "1.7.0": {
+    "en": [
+      "IPv6 networks have the same address map as IPv4, in sections of 256 addresses around the addresses in use.",
+      "Go to address opens the map around any IPv4 or IPv6 address, also where nothing is yet.",
+      "The panel of an address shows its real IPv6 neighbours and has a button that finds it in the map."
+    ],
+    "cs": [
+      "Sítě IPv6 mají stejnou mapu adres jako IPv4, po sekcích 256 adres kolem těch použitých.",
+      "Přejít na adresu otevře mapu kolem jakékoli adresy IPv4 nebo IPv6, i tam, kde zatím nic není.",
+      "Panel adresy ukazuje skutečné sousedy v IPv6 a má tlačítko, které adresu najde v mapě."
+    ]
+  },
   "1.6.0": {
     "en": [
       "The installer has the parameters --upgrade and --help. Without a parameter it does only the first installation.",

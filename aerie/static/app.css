@@ -261,3 +261,14 @@ button.bl{cursor:pointer}button.bl:hover{background:var(--sunk)}.bl>.num{text-al
 .rh{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.65rem}.rh p{margin:.1rem 0 0}.rh .btn{flex:none}
 .form.quick .chip{min-width:3.6rem}.nr.open .nt{align-self:start;margin-top:.55rem}.nr.open .na{align-self:start;margin-top:.2rem}
 @media(max-width:560px){.nr .nt:not(:empty){display:flex;grid-row:2;grid-column:2/-1;margin:0}.nr .nt .btn{margin-left:-.6rem}.rh h3{line-height:1.3}}
+
+/* IPv6 map: the number of columns is a power of two, so rows match hexadecimal digits */
+.big.hex{grid-template-columns:repeat(16,minmax(0,1fr))}.big.hex .no{min-width:4ch}.big.loose{grid-template-columns:repeat(auto-fill,minmax(212px,1fr))}
+@media(max-width:1500px){.big.hex{grid-template-columns:repeat(8,minmax(0,1fr))}}@media(max-width:760px){.big.hex{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.big .addr.here{outline:2px solid var(--accent);outline-offset:1px}
+.secs{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:.6rem;align-items:start}.secs>.btn{align-self:center}
+.sec{padding:.5rem;border:1px solid transparent;border-radius:9px}.sec:hover{border-color:var(--line2)}.sec[aria-pressed=true]{border-color:var(--accent-ink);background:var(--raised)}.net.sec .t{font-size:.84rem}
+.sech{align-items:end}.sech h2.mono{font-family:var(--mono);overflow-wrap:anywhere}.goto{align-items:start;flex:0 1 19rem;min-width:0}.goto .grow{min-width:0}.goto .in{width:100%}.head>.pickers{flex:1 1 34rem;justify-content:flex-end;min-width:0}.stack>.row>.seg{max-width:100%;overflow-x:auto}.seg button{flex:none}
+@media(max-width:860px){.head>.pickers{justify-content:flex-start;flex:1 1 100%}.goto{flex:1 1 100%}}
+.net.six .t{min-width:0}
+.page,.page>.stack{grid-template-columns:minmax(0,1fr)}

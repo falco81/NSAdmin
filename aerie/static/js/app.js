@@ -8,7 +8,8 @@ import { ConfigPage } from "./conf.js";
 import { Statistics } from "./stats.js";
 import { HostSheet } from "./host.js";
 import { Network } from "./network.js";
-import { Overview, Zones, ZonePage, Addresses, Health, Tools, History, Admin } from "./views.js";
+import { Addresses } from "./map.js";
+import { Overview, Zones, ZonePage, Health, Tools, History, Admin } from "./views.js";
 
 const theme = () => document.documentElement.dataset.theme;
 const store = (k, v) => { try { localStorage[k] = v; } catch { /* storage blocked */ } };
@@ -51,7 +52,7 @@ function App() {
   const n = draftCount(); useEffect(() => { const f = e => { e.preventDefault(); }; if (n) addEventListener("beforeunload", f); return () => removeEventListener("beforeunload", f); }, [n > 0]);
   const zn = p[0] === "zones" && p[1] && S.zones.find(z => z.id === +p[1])?.name; document.title = (zn || NAV().find(x => x && x[0] === (p[0] || ""))?.[2] || "") + " | Aerie";
   if (S.me === null) return html`<${Login}/><${Toasts}/>`; if (S.me === false) return html`<${Load}/>`;
-  const page = !p[0] ? html`<${Overview}/>` : p[0] === "zones" ? p[1] ? html`<${ZonePage} id=${p[1]} q=${q} key=${p[1]}/>` : html`<${Zones} q=${q}/>` : p[0] === "addresses" ? html`<${Addresses} net=${p[1]}/>` : p[0] === "network" || p[0] === "dhcp" ? html`<${Network} q=${q}/>` : p[0] === "statistics" && can("editor") ? html`<${Statistics} q=${q}/>` : p[0] === "health" ? html`<${Health}/>` : p[0] === "config" && can("admin") ? html`<${ConfigPage} tab=${q.tab} setTab=${k => go("/config?tab=" + k, true)}/>` : p[0] === "tools" ? html`<${Tools} q=${q}/>` : p[0] === "history" ? html`<${History} open=${p[1]} key=${p[1]}/>` : p[0] === "settings" ? html`<${Admin} q=${q}/>` : html`<div class="empty"><h1>${t("This page does not exist")}</h1><a href="/">${t("Go to the overview")}</a></div>`;
+  const page = !p[0] ? html`<${Overview}/>` : p[0] === "zones" ? p[1] ? html`<${ZonePage} id=${p[1]} q=${q} key=${p[1]}/>` : html`<${Zones} q=${q}/>` : p[0] === "addresses" ? html`<${Addresses} net=${p[1]} at=${q.at}/>` : p[0] === "network" || p[0] === "dhcp" ? html`<${Network} q=${q}/>` : p[0] === "statistics" && can("editor") ? html`<${Statistics} q=${q}/>` : p[0] === "health" ? html`<${Health}/>` : p[0] === "config" && can("admin") ? html`<${ConfigPage} tab=${q.tab} setTab=${k => go("/config?tab=" + k, true)}/>` : p[0] === "tools" ? html`<${Tools} q=${q}/>` : p[0] === "history" ? html`<${History} open=${p[1]} key=${p[1]}/>` : p[0] === "settings" ? html`<${Admin} q=${q}/>` : html`<div class="empty"><h1>${t("This page does not exist")}</h1><a href="/">${t("Go to the overview")}</a></div>`;
   const nz = Object.keys(S.draft).length;
   return html`<div class="shell"><nav class=${"side" + (S.menu ? " open" : "")} aria-label=${t("Main navigation")}><a class="brand" href="/"><img src="/static/icon.svg" alt=""/>Aerie</a><div class="nav stack-s" style="gap:.1rem">${NAV().map(x => x === null ? html`<hr/>` : x && html`<a href=${"/" + x[0]} class=${(p[0] || "") === x[0] ? "on" : ""} aria-current=${(p[0] || "") === x[0] ? "page" : undefined}><${Ico} n=${x[1]}/>${x[2]}${x[0] === "zones" ? html`<span class="count">${S.zones.filter(z => !z.builtin).length || ""}</span>` : null}</a>`)}</div>
       <footer class="small"><span class="dim">${S.me.name}</span><button type="button" class="btn quiet s" style="justify-content:start;padding-left:0" onClick=${() => api("/logout", {}).finally(() => set({ me: null }))}><${Ico} n="log-out"/>${t("Sign out")}</button><span class="faint">Aerie ${S.me.version}</span></footer></nav>

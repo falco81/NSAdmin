@@ -14,7 +14,7 @@ NSAdmin is the name of the repository. The application, its services and its fol
 - **Keeps your files.** Comments, blank lines, order and column alignment stay byte for byte the same except for what you change.
 - **Draft, preview, publish.** Changes collect in a draft. Before publishing you see the exact difference in each file. If BIND refuses the result, everything goes back.
 - **All record types** with a form for each one, from A and MX to SRV, CAA, TLSA, SVCB and DKIM, or a plain text line.
-- **Address map** of IPv4 and IPv6 networks. Click an address to see and edit every A, AAAA and PTR record that belongs to it.
+- **Address map** of IPv4 and IPv6 networks. An IPv6 network is shown in sections of 256 addresses around the addresses in use, and any typed address opens the section around it. Click an address to see and edit every A, AAAA and PTR record that belongs to it.
 - **Server configuration.** Every option of `named.conf` that BIND knows, with a description.
 - **Zone check** finds missing reverse records, targets that do not exist, secondary servers that are not told about changes and more.
 - **Statistics and query log** through dnstap: who asks, for what, how often and how fast.

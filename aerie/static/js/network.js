@@ -12,6 +12,9 @@ const isV6 = ip => ip.includes(":");
 /** Names of the VLANs (router interfaces) of a network, with the VLAN number unless the name already says it. */
 export const segText = l => { const o = (l || []).map(s => s.vlan && !new RegExp(`(^|\\D)0*${s.vlan}(\\D|$)`).test(s.name) ? `${s.name} (VLAN ${s.vlan})` : s.name); return o.slice(0, 2).join(", ") + (o.length > 2 ? ` +${o.length - 2}` : ""); };
 export const norm6 = s => { try { return new URL(`http://[${s}]/`).hostname.slice(1, -1); } catch { return s; } };
+/** An IPv6 address as a number and back. */
+export const big6 = ip => { const [a, b] = norm6(ip).split("::"), p = x => x ? x.split(":") : [], l = p(b); return [...p(a), ...(b === undefined ? [] : Array(8 - p(a).length - l.length).fill("0")), ...l].reduce((v, x) => (v << 16n) + BigInt("0x" + x), 0n); };
+export const str6 = v => norm6(v.toString(16).padStart(32, "0").match(/.{4}/g).join(":"));
 /** Opens the address with a suggested name; a full name is made relative to the zone it belongs to. */
 export const addLease = (ip, name) => {
   const z = name?.includes(".") && S.zones.filter(x => x.type === "master" && !x.builtin && name.toLowerCase().endsWith("." + x.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
