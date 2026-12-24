@@ -1,4 +1,12 @@
 {
+  "1.7.1": {
+    "en": [
+      "Fixed: Addresses opened from the menu stayed on Loading."
+    ],
+    "cs": [
+      "Oprava: Adresy otevřené z menu zůstaly viset na Načítání."
+    ]
+  },
   "1.7.0": {
     "en": [
       "IPv6 networks have the same address map as IPv4, in sections of 256 addresses around the addresses in use.",
