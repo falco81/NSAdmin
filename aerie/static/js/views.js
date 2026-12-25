@@ -1,6 +1,6 @@
 import { LookSettings } from "./looks.js";
 import { Remote } from "./remote.js";
-import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, Area, Sel, Check, Seg, Tabs, Layer, Empty, Note, Code, State, Diff, Load, useApi, toast, fail, confirm, copy, download, pickFile } from "./ui.js";
+import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, Pick, Chips, Area, Sel, Check, Seg, Tabs, Layer, Empty, Note, Code, State, Diff, Load, useApi, toast, fail, confirm, copy, download, pickFile } from "./ui.js";
 import { t, tn, lang, dt, ago, nf } from "./i18n.js";
 import { AddressGrid, Legend, NetGrid, NetGrid6, Map6, net6 } from "./map.js";
 import { openHost, S, api, set, go, can, ops, stage, unstage, refresh, draftCount, clearDraft, draftRequest, zoneOf, relName, checkDrift } from "./state.js";
@@ -84,6 +84,7 @@ function NewZone({ close }) {
   const like = S.zones.find(z => z.type === "master" && !z.builtin); const [n, sn] = useState(""), [ty, st] = useState("master"), [ip, si] = useState(""), [file, sf] = useState(""), [text, sx] = useState(""), [from, sfr] = useState("empty"), [srv, ssv] = useState(""), [err, se] = useState(""), [busy, sb] = useState(false);
   const [optl, so] = useState(null), [mn, sm] = useState(""), [rn, sr] = useState(""), [view, sv] = useState(S.zones.find(z => z.view)?.view || "");
   useEffect(() => { if (like) api("/zones/" + like.id).then(z => { so(Object.entries(z.options || {}).filter(([k]) => !["type", "file"].includes(k)).map(([k, v]) => `${k} ${v}`).join(";\n") + ";"); const s = z.items?.find(i => i.rtype === "SOA")?.rdata.split(" ") || []; sm(s[0] || ""); sr(s[1] || ""); }); else so(""); }, []);
+  const known = [...new Set(S.zones.flatMap(z => [...(z.forwarders || []), ...(z.primaries || [])]))].filter(x => /^[\da-f.:]+$/i.test(x) && /[.:]/.test(x)).sort();
   const rev = reverseOf(n), name = rev || n.trim().replace(/\.$/, "").toLowerCase(), needIp = ["slave", "forward", "stub", "static-stub", "mirror"].includes(ty);
   const go1 = async () => {
     sb(true); se("");
@@ -99,9 +100,9 @@ function NewZone({ close }) {
     <${Field} label=${t("Name or network")} hint=${rev ? t("Reverse zone {z}", { z: rev }) : t("For a reverse zone just enter the network, for example 192.168.50.0/24 or 2001:db8:1::/64.")}><${In} mono v=${n} set=${sn} placeholder="example.com"/></${Field}>
     <div class="grid2"><${Field} label=${t("Kind")}><${Sel} v=${ty} set=${st} opts=${[["master", t("Primary, managed here")], ["slave", t("Secondary, copied from another server")], ["forward", t("Forwarded to other servers")], ["stub", "Stub"], ["static-stub", "Static stub"], ["mirror", "Mirror"], ["redirect", "Redirect"]]}/></${Field}>${views.length ? html`<${Field} label=${t("View")}><${Sel} v=${view} set=${sv} opts=${views}/></${Field}>` : null}
       ${ty !== "forward" && ty !== "static-stub" && html`<${Field} label=${t("File")} hint=${t("Empty names it like your other zones.")}><${In} mono v=${file} set=${sf}/></${Field}>`}</div>
-    ${needIp && html`<${Field} label=${ty === "forward" ? t("Forward to these servers") : t("Primary servers")} hint=${t("One or more IP addresses.")}><${In} mono v=${ip} set=${si} placeholder="192.0.2.53 192.0.2.54"/></${Field}>`}
+    ${needIp && html`<${Field} label=${ty === "forward" ? t("Forward to these servers") : t("Primary servers")} hint=${t("One or more IP addresses. Servers of your other zones are offered.")}><${Chips} label=${t("One or more IP addresses.")} v=${ip.split(/[\s;,]+/).filter(Boolean)} set=${l => si(l.join(" "))} suggest=${known}/></${Field}>`}
     ${ty === "master" && html`<div class="field"><span class="lab">${t("Records")}</span><${Seg} v=${from} set=${sfr} opts=${[["empty", t("Start empty")], ["text", t("Paste a zone file")], ["axfr", t("Copy from a server")]]}/></div>
-      ${from === "text" ? html`<${Field} label=${t("Zone file")}><${Area} mono rows="8" v=${text} set=${sx}/></${Field}>` : from === "axfr" ? html`<${Field} label=${t("Server that allows a transfer (AXFR)")}><${In} mono v=${srv} set=${ssv}/></${Field}>` : html`<div class="grid2"><${Field} label=${t("Primary server")}><${In} mono v=${mn} set=${sm}/></${Field}><${Field} label=${t("Contact")}><${In} mono v=${rn} set=${sr}/></${Field}></div>`}
+      ${from === "text" ? html`<${Field} label=${t("Zone file")}><${Area} mono rows="8" v=${text} set=${sx}/></${Field}>` : from === "axfr" ? html`<${Field} label=${t("Server that allows a transfer (AXFR)")}><${Pick} mono v=${srv} set=${ssv} opts=${known.map(v => ({ v }))}/></${Field}>` : html`<div class="grid2"><${Field} label=${t("Primary server")}><${In} mono v=${mn} set=${sm}/></${Field}><${Field} label=${t("Contact")}><${In} mono v=${rn} set=${sr}/></${Field}></div>`}
       <${Field} label=${t("Zone settings")} hint=${like && t("Copied from {z}, one per line.", { z: like.name })}><${Area} mono rows="6" v=${optl ?? ""} set=${so}/></${Field}>`}${err && html`<${Note} kind="bad"><p>${err}</p></${Note}>`}</${Layer}>`;
 }
 

@@ -391,6 +391,35 @@ def overview(db: DB) -> dict:
     return {"nets": [public(n) for n in nets], "vlans": vlans(db, v, nets), "colors": COLORS, "routers": len(v["routers"])}
 
 
+def refs(db: DB, text: str = "") -> dict:
+    """What the fields of the plan offer: VLANs, networks, texts used before, and addresses of one network."""
+    v = dhcp.view(db)
+    book = addresses(db, v)
+    nets = networks(db, v, book)
+    known: dict = {}
+    seen: dict = {k: {} for k in NET_TEXT if k not in ("name", "note")}
+    rows = [*db.q("SELECT * FROM ipam_nets"), *db.q("SELECT * FROM ipam_ips")]
+    for r in sorted(rows, key=lambda r: r["updated"]):
+        for k, l in seen.items():
+            if r[k]:
+                l[r[k]] = l.get(r[k], 0) + 1
+        if r["customer"]:                                        # the newest filled in value wins
+            known.setdefault(r["customer"], {}).update({k: r[k] for k in ("contact", "address") if r[k]})
+    out = {"vlans": [{**{k: x[k] for k in ("vid", "name", "routers", "planned")}, "nets": [n["net"] for n in x["nets"]]} for x in vlans(db, v, nets)],
+           "nets": [{k: n[k] for k in ("net", "name", "color", "vlan")} for n in nets], "hosts": [], "ends": [],
+           **{k: [{"v": s, "n": c, **(known[s] if k == "customer" else {})} for s, c in sorted(l.items(), key=lambda i: i[0].lower())] for k, l in seen.items()}}
+    n = dhcp.network(text) if "/" in text else None
+    if n:
+        mine = sorted((a for a in book if a.version == n.version and a in n), key=lambda a: (not book[a]["router"], int(a)))[:300]
+        for a in mine:
+            x = book[a]
+            who = (x["a"] or x["ptr"] or [""])[0].rstrip(".") or router_name(x["lease"], x["dev"]) or (x["plan"] or {}).get("name", "")
+            out["hosts"].append({"ip": str(a), "name": who, "router": x["router"]})
+        if n.prefixlen < n.max_prefixlen - 1:
+            out["ends"] = [str(n[1])] + ([str(n[-2])] if n.version == 4 and n.num_addresses > 4 else [])
+    return out
+
+
 def free(db: DB, text: str, prefix: int, limit: int = 40) -> list[dict]:
     """Places where a network of this size fits, those without any address in use first."""
     v = dhcp.view(db)
@@ -547,6 +576,9 @@ def save_net(db: DB, d: dict, user: str) -> str:
         g = str(a)
     x["gateway"] = g
     x["own"] = _own(d, x, "net")
+    new = d.get("vlan_new")
+    if new is not None and (not isinstance(new, str) or len(new) > 100):
+        raise IpamError("a text is too long")
     if old != str(n) and db.one("SELECT net FROM ipam_nets WHERE net=%s", str(n)):
         raise IpamError("this network is already in the plan")
     if old and old != str(n):
@@ -554,7 +586,17 @@ def save_net(db: DB, d: dict, user: str) -> str:
     cols = list(x)
     db.x(f"INSERT INTO ipam_nets (net, user, {', '.join(cols)}) VALUES (%s,%s,{','.join(['%s'] * len(cols))}) ON DUPLICATE KEY UPDATE user=VALUES(user), updated=UTC_TIMESTAMP(), "
          + ", ".join(f"{c}=VALUES({c})" for c in cols), str(n), user, *x.values())
+    if new is not None and x["vlan"] and not db.one("SELECT vid FROM ipam_vlans WHERE vid=%s", x["vlan"]):
+        save_vlan(db, {"vid": x["vlan"], "name": new})
     return str(n)
+
+
+def attach(db: DB, vid: int | None, net: str, auto: int | None, user: str) -> None:
+    """Puts a network into a VLAN, or into none. The same VLAN as on the router means that the network follows the router."""
+    r = db.one("SELECT * FROM ipam_nets WHERE net=%s", net)
+    own = [k for k in (taken(r, "net") if r else []) if k != "vlan"] + ([] if vid == auto else ["vlan"])
+    db.x("INSERT INTO ipam_nets (net, user, vlan, own) VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE user=VALUES(user), updated=UTC_TIMESTAMP(), vlan=VALUES(vlan), own=VALUES(own)",
+         net, user, None if vid == auto else vid, ",".join(k for k in SYNCED["net"] if k in own))
 
 
 def remove(db: DB, text: str, inside: bool) -> int:
@@ -594,20 +636,36 @@ def save_ip(db: DB, d: dict, user: str) -> str:
     return str(a)
 
 
-def save_vlan(db: DB, d: dict) -> int:
+def save_vlan(db: DB, d: dict, user: str = "") -> int:
+    """Networks belong to the VLAN itself: they follow a new number, and a VLAN that is gone does not stay behind in them."""
     vid, old = _vid(d.get("vid")), _vid(d.get("old"))
     if not vid:
         raise IpamError("the VLAN number is 1 to 4094")
     if d.get("delete"):
         db.x("DELETE FROM ipam_vlans WHERE vid=%s", vid)
+        if not any(r["vid"] == vid for r in dhcp.view(db)["_vlans"]):
+            for r in db.q("SELECT * FROM ipam_nets"):
+                if r["vlan"] == vid:                             # what the router says is valid again
+                    db.x("UPDATE ipam_nets SET vlan=NULL, own=%s WHERE net=%s", ",".join(k for k in taken(r, "net") if k != "vlan"), r["net"])
         return vid
+    want = d.get("nets")
+    if want is not None and not (isinstance(want, list) and all(isinstance(n, str) for n in want)):
+        raise IpamError("wrong list of fields")
     x = _text(d, {"name": 100, "note": 2000})
     x["own"] = _own(d, x, "vlan")
     if old != vid and db.one("SELECT vid FROM ipam_vlans WHERE vid=%s", vid):
         raise IpamError("this VLAN is already in the plan")
     if old and old != vid:
         db.x("DELETE FROM ipam_vlans WHERE vid=%s", old)
+        for r in db.q("SELECT * FROM ipam_nets"):
+            if r["vlan"] == old:
+                db.x("UPDATE ipam_nets SET vlan=%s, own=%s WHERE net=%s", vid, ",".join(taken(r, "net")), r["net"])
     db.x("INSERT INTO ipam_vlans (vid, name, note, own) VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE name=VALUES(name), note=VALUES(note), own=VALUES(own)", vid, x["name"], x["note"], x["own"])
+    if want is not None:
+        v = dhcp.view(db)
+        for n in networks(db, v, addresses(db, v)):
+            if (n["vlan"] == vid) != (n["net"] in want):
+                attach(db, vid if n["net"] in want else None, n["net"], n["auto"]["vlan"], user)
     return vid
 
 

@@ -384,6 +384,25 @@ def search(req):
 
 
 @api()
+def names(req):
+    """Names a record can point to, and whether the typed one exists; `exact` is null outside the zones managed here."""
+    q = req.query_params.get("q", "").strip().lower().rstrip(".")[:255]
+    like = "%" + re.sub(r"([%_\\])", r"\\\1", q) + "%"
+    with connect() as db:
+        l = db.q("SELECT LOWER(r.fqdn) name, GROUP_CONCAT(DISTINCT r.rtype ORDER BY r.rtype SEPARATOR ' ') types, MIN(CASE WHEN r.rtype IN ('A','AAAA') THEN r.rdata END) ip "
+                 "FROM records r JOIN zones z ON z.file_id=r.file_id WHERE r.kind='record' AND z.type='master' AND r.rtype IN ('A','AAAA','CNAME') AND r.fqdn NOT LIKE %s "
+                 "AND r.fqdn NOT LIKE '*%%' AND LOWER(r.fqdn) LIKE %s GROUP BY LOWER(r.fqdn) ORDER BY (LOWER(r.fqdn) LIKE %s) DESC, LENGTH(LOWER(r.fqdn)), LOWER(r.fqdn) LIMIT 60", "%.arpa.", like, like[1:])
+        p, exact = q.split("."), None
+        zone = lambda n: db.one("SELECT id FROM zones WHERE type='master' AND LOWER(name)=%s", n)
+        if len(p) > 1 and any(zone(".".join(p[i:])) for i in range(len(p))):
+            exact = bool(db.one("SELECT 1 FROM records WHERE kind='record' AND LOWER(fqdn) IN (%s, %s) LIMIT 1", q + ".", "*." + ".".join(p[1:]) + "."))
+            up = [".".join(p[i:]) for i in range(len(p))]
+            if not exact and any(not zone(n) and db.one("SELECT 1 FROM records WHERE kind='record' AND rtype='NS' AND LOWER(fqdn)=%s LIMIT 1", n + ".") for n in up):
+                exact = None                                     # delegated to somebody else
+    return {"names": l, "exact": exact}
+
+
+@api()
 def rrtypes_used(req):
     with connect() as db:
         return {r["rtype"]: r["n"] for r in db.q("SELECT rtype, COUNT(*) n FROM records WHERE kind='record' GROUP BY rtype ORDER BY n DESC")}
@@ -540,6 +559,12 @@ def ipam_free(req):
 
 
 @api()
+def ipam_refs(req):
+    with connect() as db:
+        return ipam.refs(db, req.query_params.get("net", "")[:60])
+
+
+@api()
 def ipam_check(req):
     with connect() as db:
         return ipam.check(db, req.query_params.get("net", ""), req.query_params.get("ip", "")[:60])
@@ -568,7 +593,7 @@ def ipam_save(req, d):
         elif act == "ip":
             r = {"ip": ipam.save_ip(db, d, u)}
         elif act == "vlan":
-            r = {"vid": ipam.save_vlan(db, d)}
+            r = {"vid": ipam.save_vlan(db, d, u)}
         else:
             raise ApiError("not found", 404)
         db.audit(u, client_ip(req), "plan." + act + (".deleted" if act == "vlan" and d.get("delete") else ""), " ".join(f"{k}={x}" for k, x in r.items()))
@@ -1417,11 +1442,11 @@ async def lifespan(_):
 app = Starlette(lifespan=lifespan, routes=[
     R("/login", login, "POST"), R("/logout", logout, "POST"), R("/me", me), R("/me", me_save, "POST"),
     R("/users", users), R("/users", user_save, "POST"), R("/users/{id:int}", user_save, "POST"),
-    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
+    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
-    R("/search", search), R("/types", rrtypes_used), R("/conf", conf), R("/grammar", grammar),
+    R("/search", search), R("/names", names), R("/types", rrtypes_used), R("/conf", conf), R("/grammar", grammar),
     R("/history", history), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
     R("/backups", backup_list), R("/backups", backup_settings, "POST"), R("/backups/run", backup_run, "POST"), R("/backups/{name}", backup_download),
     R("/backups/{name}/delete", backup_delete, "POST"), R("/backup", backup), R("/backup", restore_backup, "POST"),

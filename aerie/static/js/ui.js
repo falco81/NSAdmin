@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import { ICONS } from "./icons.js";
 import { t } from "./i18n.js";
 import { family } from "./rr.js";
@@ -21,7 +21,30 @@ export function Field({ label, hint, error, children, cls = "" }) {
 }
 export const In = ({ v, set, mono, ...p }) => html`<input class=${"in" + (mono ? " mono" : "")} value=${v ?? ""} onInput=${e => set(e.target.value)} spellcheck="false" autocomplete="off" autocapitalize="off" data-1p-ignore data-lpignore="true" data-bwignore ...${p}/>`;
 export const Area = ({ v, set, mono, ...p }) => html`<textarea class=${"in" + (mono ? " mono" : "")} value=${v ?? ""} onInput=${e => set(e.target.value)} spellcheck="false" ...${p}></textarea>`;
-export const Sel = ({ v, set, opts, ...p }) => html`<select class="in" value=${String(v ?? "")} onChange=${e => set(e.target.value)} ...${p}>${opts.map(o => { const [k, l] = Array.isArray(o) ? o : [o, o]; return html`<option value=${String(k)} selected=${String(k) === String(v ?? "")}>${l}</option>`; })}</select>`;
+/** A menu; a long one can be searched. */
+export const Sel = ({ v, set, opts, ...p }) => opts.length > 10 ? html`<${Pick} strict v=${v} set=${x => set(String(x))} opts=${opts.map(o => Array.isArray(o) ? { v: o[0], l: o[1] } : { v: o })} ...${p}/>` : html`<select class="in" value=${String(v ?? "")} onChange=${e => set(e.target.value)} ...${p}>${opts.map(o => { const [k, l] = Array.isArray(o) ? o : [o, o]; return html`<option value=${String(k)} selected=${String(k) === String(v ?? "")}>${l}</option>`; })}</select>`;
+/** A field with a list that typing filters. opts: {v, l label, s small text, g group, c colour}. With `strict` the typed text only searches, a value is always chosen from the list;
+ *  `make(text)` may offer one more option for a new value. Otherwise the typed text is the value and the list only helps. `pick(option)` hears about a choice from the list. */
+export function Pick({ v, set, opts, strict, make, pick, find, mono, placeholder, id, none, ...p }) {
+  const [open, so] = useState(false), [x, sx] = useState(null), [at, sa] = useState(-1), [box, sb] = useState(null), ref = useRef(), list = useRef(), [lid] = useState(() => "pk" + ++uid);
+  const cur = opts.find(o => String(o.v) === String(v ?? "")), plain = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), q = plain((x ?? "").trim()), words = q.split(/\s+/).filter(Boolean), all = opts.filter(o => words.every(w => plain(`${o.l ?? o.v} ${o.s || ""}`).includes(w)));
+  const extra = make?.((x ?? "").trim()), shown = [...all.slice(0, 60), ...(extra ? [{ ...extra, g: "" }] : [])], see = open && (shown.length > 0 || strict && !!q);
+  const place = () => { const r = ref.current?.getBoundingClientRect(); if (!r) return; const below = innerHeight - r.bottom - 12, up = below < 220 && r.top > below; sb({ left: r.left, width: r.width, max: Math.min(320, Math.max(120, up ? r.top - 12 : below)), ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }) }); };
+  useLayoutEffect(() => { if (!see) return; place(); const f = e => { if (!list.current?.contains(e.target)) place(); }; addEventListener("scroll", f, true); addEventListener("resize", f); return () => { removeEventListener("scroll", f, true); removeEventListener("resize", f); }; }, [see]);
+  useEffect(() => { if (see && at >= 0) list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [at, see]);
+  const shut = () => { so(false); sx(null); sa(-1); }, take = o => { set(o.v, o); pick?.(o); shut(); };
+  const show = () => { so(true); sa(strict ? shown.findIndex(o => o === cur) : -1); };
+  const key = e => {
+    if (strict && !open && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === "Backspace" || e.key === "Delete")) { e.preventDefault(); show(); if (e.key.length === 1 && e.key !== " ") { sx(e.key); sa(0); } return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!open) return show(); const n = shown.length, d = e.key === "ArrowDown" ? 1 : -1; n && sa(i => i < 0 ? d > 0 ? 0 : n - 1 : (i + d + n) % n); }
+    else if (e.key === "Enter" && see) { const o = shown[at] || strict && q && shown[0]; if (o) { e.preventDefault(); take(o); } else shut(); }
+    else if (e.key === "Escape" && see) { e.preventDefault(); e.stopPropagation(); shut(); }
+  };
+  const leave = () => { if (strict) { const o = x && (all.find(o => plain(o.v) === q) || !all.length && extra); if (o) return take(o); } else { const s = String(v ?? "").trim(), o = s && opts.find(o => String(o.v) !== s && String(o.v).toLowerCase() === s.toLowerCase()); if (o) set(o.v, o); } shut(); };
+  return html`<div class="combo"><input ref=${ref} id=${id} class=${"in" + (mono ? " mono" : "")} role="combobox" aria-expanded=${String(see)} aria-controls=${lid} aria-autocomplete="list" aria-activedescendant=${see && at >= 0 ? lid + at : undefined} value=${strict ? open ? x ?? "" : cur ? cur.t ?? cur.l ?? cur.v : v ?? "" : v ?? ""} placeholder=${strict && open ? t("Type to search") : placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore
+      onClick=${() => !open && show()} onInput=${e => { const s = e.target.value; sx(s); so(true); sa(strict && s.trim() ? 0 : -1); if (!strict) set(s); find?.(s); }} onKeyDown=${key} onBlur=${leave} ...${p}/><button type="button" tabindex="-1" class="combo-b" aria-hidden="true" disabled=${p.disabled} onMouseDown=${e => { e.preventDefault(); if (open) return shut(); ref.current.focus(); show(); }}><${Ico} n=${strict && open ? "search" : "chevron-down"}/></button>
+    ${see && box && html`<div ref=${list} id=${lid} class="combo-l" role="listbox" style=${{ left: box.left + "px", width: box.width + "px", maxHeight: box.max + "px", top: box.top ? box.top + "px" : "auto", bottom: box.bottom ? box.bottom + "px" : "auto" }} onMouseDown=${e => e.preventDefault()}>${shown.map((o, i) => html`${o.g && o.g !== shown[i - 1]?.g ? html`<div class="combo-g">${o.g}</div>` : null}<div id=${lid + i} role="option" key=${o.v + "|" + i} class=${"combo-o" + (o === cur ? " cur" : "") + (o.isNew ? " new" : "")} aria-selected=${String(i === at)} onMouseMove=${() => at !== i && sa(i)} onClick=${() => take(o)}>${o.isNew ? html`<${Ico} n="plus"/>` : o.c ? html`<i class="sw" style=${o.c}></i>` : null}<b class=${mono ? "mono" : ""}>${o.l ?? o.v}</b>${o.s && html`<span class="cut">${o.s}</span>`}${o === cur && html`<${Ico} n="check"/>`}</div>`)}${!shown.length ? html`<p class="combo-n">${none || t("Nothing matches.")}</p>` : all.length > 60 ? html`<p class="combo-n">${t("{n} more, type to narrow the list", { n: all.length - 60 })}</p>` : null}</div>`}</div>`;
+}
 export const Check = ({ v, set, children, ...p }) => html`<label class="check"><input type="checkbox" checked=${!!v} onChange=${e => set(e.target.checked)} ...${p}/><span>${children}</span></label>`;
 export const Seg = ({ v, set, opts, label }) => html`<div class="seg" role="group" aria-label=${label}>${opts.map(([k, l]) => html`<button type="button" aria-pressed=${String(v === k)} onClick=${() => set(k)}>${l}</button>`)}</div>`;
 export const Tabs = ({ v, set, tabs }) => html`<div class="tabs" role="tablist">${tabs.filter(Boolean).map(([k, l]) => html`<button type="button" role="tab" aria-selected=${String(v === k)} onClick=${() => set(k)}>${l}</button>`)}</div>`;

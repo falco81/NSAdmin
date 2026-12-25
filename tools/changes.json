@@ -1,4 +1,22 @@
 {
+  "1.10.0": {
+    "en": [
+      "IP plan: the VLAN of a network is chosen from a list with search; a new number creates the VLAN together with the network. Values from MikroTik are still filled in and followed",
+      "IP plan: networks can also be added to a VLAN from the VLAN itself. They follow when its number changes, and a removed VLAN does not stay behind in them",
+      "Long menus can be searched: the typed text only filters the list and is never saved, a value is always chosen from it. This includes zones, networks and all lists of the IP plan",
+      "IP plan: the gateway is offered from addresses of the network, customers, contacts, ACL lists and speeds from those used before. A chosen customer fills in the contact, a new one is marked",
+      "Records: names and addresses are offered while typing, and a target that does not exist in your zones is marked at once",
+      "New zone: servers used by your other zones are offered"
+    ],
+    "cs": [
+      "IP plán: VLAN sítě se vybírá ze seznamu s hledáním; nové číslo založí VLAN spolu se sítí. Hodnoty z MikroTiku se dál předvyplňují a sledují",
+      "IP plán: sítě jde přidat i přímo u VLAN. Při změně jejího čísla se přesunou s ní a odebraná VLAN v nich nezůstane",
+      "V dlouhých nabídkách jde hledat: napsaný text jen filtruje seznam a neukládá se, hodnota se vždy vybírá z něj. Platí to pro zóny, sítě i všechny seznamy IP plánu",
+      "IP plán: brána se nabízí z adres sítě, zákazníci, kontakty, ACL listy a rychlosti z dříve použitých. Vybraný zákazník doplní kontakt, nový je označený",
+      "Záznamy: jména a adresy se nabízejí při psaní a cíl, který ve vašich zónách neexistuje, se hned označí",
+      "Nová zóna: nabízejí se servery použité u ostatních zón"
+    ]
+  },
   "1.9.6": {
     "en": [
       "Backups: with the test set to after every backup, a backup started by the button is tested too, not only a scheduled one",

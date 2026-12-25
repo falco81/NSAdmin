@@ -1,5 +1,5 @@
 // The record editor: type picker, generated form and the designers for complicated types.
-import { html, useState, useEffect, useMemo, Ico, Btn, Type, Field, In, Area, Sel, Check, Seg, Tabs, Layer, Note, toast, fail, copy } from "./ui.js";
+import { html, useState, useEffect, useMemo, Ico, Btn, Type, Field, In, Pick, Area, Sel, Check, Seg, Tabs, Layer, Note, toast, fail, copy } from "./ui.js";
 import { t, lang } from "./i18n.js";
 import { S, api, set, stage, zoneOf, relName, openHost } from "./state.js";
 import { useAddress, withDraft, ptrAdd, ptrTo } from "./host.js";
@@ -168,6 +168,17 @@ function FreeIp({ v, put }) {
 }
 const DESIGN = { A: FreeIp, TLSA: TlsaDesigner, SMIMEA: TlsaDesigner, CERT: CertDesigner, SSHFP: SshfpDesigner, CAA: CaaDesigner, TXT: TxtDesigner, SPF: TxtDesigner, DS: DsDesigner, CDS: DsDesigner, OPENPGPKEY: PgpDesigner, DHCID: DhcidDesigner, SRV: SrvDesigner, NAPTR: NaptrDesigner };
 
+/** A name a record points to: offers names from the zones managed here and says when the typed one does not exist. */
+function HostField({ v, set: put, full, ...p }) {
+  const [d, sd] = useState({ names: [], exact: null }), q = full.replace(/\.$/, "").toLowerCase(), raw = (v || "").trim().replace(/\.$/, "");
+  useEffect(() => { let live = true; const h = setTimeout(() => api("/names?q=" + encodeURIComponent(raw === "@" ? "" : raw)).then(r => live && sd(o => ({ ...o, names: r.names })), () => { }), 180); return () => { live = false; clearTimeout(h); }; }, [raw]);
+  useEffect(() => { let live = true; sd(o => ({ ...o, exact: null })); if (!raw || !q) return; const h = setTimeout(() => api("/names?q=" + encodeURIComponent(q)).then(r => live && sd(o => ({ ...o, exact: r.exact })), () => { }), 350); return () => { live = false; clearTimeout(h); }; }, [q]);
+  const drafted = () => Object.entries(S.draft).some(([z, l]) => { const zn = S.zones.find(x => x.id === +z)?.name; return zn && l.some(o => o.op !== "delete" && o.name && (o.name === "@" ? zn : o.name.endsWith(".") ? o.name.slice(0, -1) : `${o.name}.${zn}`).toLowerCase() === q); });
+  return html`<div class="stack-s"><${Pick} mono v=${v} set=${put} opts=${d.names.map(n => ({ v: n.name, l: n.name.slice(0, -1), s: [n.types, n.ip].filter(Boolean).join(" ") }))} ...${p}/>${d.exact === false && !drafted() ? html`<p class="small warn">${t("{x} does not exist in your zones yet.", { x: q })}</p>` : null}</div>`;
+}
+/** An address: offers devices known from the network. */
+const IpField = ({ six, ...p }) => { const l = (S.dhcp?.devices || []).flatMap(d => d.ips.filter(a => a.ip.includes(":") === six && a.kind !== "random" && !/^fe80:/i.test(a.ip)).map(a => ({ v: a.ip, s: [labelOf(d) || d.host || d.name, d.mac].filter(Boolean).join(", ") }))); return html`<${Pick} mono opts=${l} ...${p}/>`; };
+
 function FieldFor({ d, v, set: put, err, zone, name }) {
   const label = L(d), x = v ?? "";
   if (d.kind === "svc") return html`<${SvcParams} v=${x} set=${put} zone=${zone} name=${name}/>`;
@@ -177,7 +188,7 @@ function FieldFor({ d, v, set: put, err, zone, name }) {
   if (d.kind === "apl") return html`<${Field} label=${label} hint=${t("One range per line, ! excludes it.")}><${AplField} v=${x} set=${put}/></${Field}>`;
   const big = ["hex", "b64", "raw"].includes(d.kind) && d.key !== "ports", fx = d.kind === "host" ? fixHost(x) : x;
   const hint = d.kind === "host" && x && x !== "." ? (fx.endsWith(".") ? fx !== x ? t("Saved as {x}", { x: fx }) : "" : t("Means {x}", { x: fx === "@" ? zone.name + "." : `${fx}.${zone.name}.` })) : d.kind === "hex" && x ? t("{n} bytes", { n: Math.floor(x.replace(/[\s:]/g, "").length / 2) }) : "";
-  return html`<${Field} label=${label} error=${err} hint=${hint}>${big ? html`<${Area} mono rows="3" v=${x} set=${put}/>` : html`<${In} mono v=${x} set=${put} placeholder=${d.ph || { ip4: "192.0.2.10", ip6: "2001:db8::10", host: "", types: "A AAAA MX" }[d.kind] || ""} inputmode=${/^u\d/.test(d.kind) ? "numeric" : undefined}/>`}</${Field}>`;
+  return html`<${Field} label=${label} error=${err} hint=${hint}>${big ? html`<${Area} mono rows="3" v=${x} set=${put}/>` : ["host", "target", "mname"].includes(d.key) ? html`<${HostField} v=${x} set=${put} full=${fx === "." ? "" : fx === "@" ? zone.name : fx.endsWith(".") ? fx : fx && `${fx}.${zone.name}`}/>` : d.kind === "ip4" || d.kind === "ip6" ? html`<${IpField} six=${d.kind === "ip6"} v=${x} set=${put} placeholder=${d.ph || (d.kind === "ip4" ? "192.0.2.10" : "2001:db8::10")}/>` : html`<${In} mono v=${x} set=${put} placeholder=${d.ph || { ip4: "192.0.2.10", ip6: "2001:db8::10", host: "", types: "A AAAA MX" }[d.kind] || ""} inputmode=${/^u\d/.test(d.kind) ? "numeric" : undefined}/>`}</${Field}>`;
 }
 
 const fmtLine = (n, ttl, ty, rd, c) => { const pad = (s, w) => s + "\t".repeat(Math.max(1, Math.ceil((w - s.length) / 8))); return `${pad(n || "@", 32)}${ttl ? ttl + "\t" : ""}IN\t${ty}\t${rd}${c ? " ; " + c : ""}`; };

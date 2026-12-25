@@ -23,13 +23,15 @@ class Db:
         return next(iter(self.q(sql, *a)), None)
 
     def x(self, sql, *a):
+        if sql.startswith("UPDATE ipam_nets SET vlan="):
+            r = self.nets[a[-1]]; r["vlan"], r["own"] = (None, a[0]) if "NULL" in sql else a[:2]; return
         t, k = {"ipam_nets": (self.nets, "net"), "ipam_ips": (self.ips, "ip"), "ipam_vlans": (self.vl, "vid")}[sql.split()[2]]
         if sql.startswith("DELETE"):
             t.pop(a[0], None)
         else:
             cols = [c.strip() for c in sql.split("(")[1].split(")")[0].split(",")]
             blank = {"note": "", "updated": datetime(2026, 1, 1), **({"vlan": None, "gateway": "", "color": "", "user": "", **{c: "" for c in ipam.NET_TEXT}} if k != "vid" else {})}
-            t[a[0]] = {**blank, **dict(zip(cols, a))}
+            t[a[0]] = {**blank, **t.get(a[0], {}), **dict(zip(cols, a))}
 
     def many(self, sql, rows):
         for r in rows: self.x(sql, *r)
@@ -156,5 +158,21 @@ ipam.save_ip(db, {"ip": "10.1.0.5", "state": "reserved", "name": "For the new pr
 t = ipam.table(db, "10.1.0.0/25"); assert [(x[0], x[2]) for x in t] == [("10.1.0.0", "network"), ("10.1.0.5", "reserved"), ("10.1.0.127", "broadcast")] and all(len(x) == len(ipam.HEAD) for x in t)
 ipam.save_ip(db, {"ip": "10.1.0.5"}, "jan"); assert not db.ips
 assert ipam.save_vlan(db, {"vid": "120", "name": "Guests"}) == 120; refused(ipam.save_vlan, db, {"vid": 120}); ipam.save_vlan(db, {"vid": 121, "old": 120, "name": "Guests"}); assert list(db.vl) == [121]
+
+# a VLAN and its networks are linked, not only written with the same number
+db, v = Db(), view(_vlans=[{"vid": 40, "name": "vlan40", "comment": "Office"}], _segments=[(ipaddress.ip_network("10.4.0.0/24"), {"name": "vlan40", "vlan": "40", "comment": "Office"})])
+N = lambda: {n["net"]: n for n in ipam.overview(db)["nets"]}
+ipam.save_net(db, {"net": "10.7.0.0/24", "vlan": "70", "vlan_new": "Guests"}, "jan"); assert db.vl[70]["name"] == "Guests" and N()["10.7.0.0/24"]["vlan_name"] == "Guests"
+ipam.save_net(db, {"net": "10.7.1.0/24", "vlan": "70", "vlan_new": "Other"}, "jan"); assert db.vl[70]["name"] == "Guests"
+ipam.save_vlan(db, {"vid": 71, "old": 70, "name": "Guests"}, "jan"); assert {N()[n]["vlan"] for n in ("10.7.0.0/24", "10.7.1.0/24")} == {71} and N()["10.4.0.0/24"]["vlan"] == 40
+ipam.save_vlan(db, {"vid": 71, "old": 71, "name": "Guests", "nets": ["10.7.0.0/24", "10.4.0.0/24"]}, "jan"); m = N(); assert [m[n]["vlan"] for n in ("10.4.0.0/24", "10.7.0.0/24", "10.7.1.0/24")] == [71, 71, None] and m["10.4.0.0/24"]["name"] == "Office"
+ipam.save_vlan(db, {"vid": 71, "delete": True}, "jan"); m = N(); assert [m[n]["vlan"] for n in ("10.4.0.0/24", "10.7.0.0/24")] == [40, None] and m["10.4.0.0/24"]["own"] == [], "the router is valid again"
+ipam.save_vlan(db, {"vid": 40, "old": 40, "nets": []}, "jan"); assert N()["10.4.0.0/24"]["vlan"] is None and N()["10.4.0.0/24"]["own"] == ["vlan"]
+ipam.save_vlan(db, {"vid": 40, "old": 40, "nets": ["10.4.0.0/24"]}, "jan"); assert N()["10.4.0.0/24"]["vlan"] == 40 and not N()["10.4.0.0/24"]["own"]
+ipam.save_vlan(db, {"vid": 40, "delete": True}, "jan"); assert N()["10.4.0.0/24"]["vlan"] == 40, "it is still on the router"
+refused(ipam.save_vlan, db, {"vid": 40, "nets": "x"}); refused(ipam.save_net, db, {"net": "10.7.2.0/24", "vlan": 72, "vlan_new": "x" * 101}, "jan")
+ipam.save_net(db, {"net": "10.7.0.0/24", "old": "10.7.0.0/24", "customer": "Acme", "contact": "noc@example.net"}, "jan"); ipam.save_ip(db, {"ip": "10.7.0.9", "name": "box", "customer": "Acme"}, "jan")
+r = ipam.refs(db, "10.7.0.0/24"); assert r["customer"] == [{"v": "Acme", "n": 2, "contact": "noc@example.net"}] and r["hosts"] == [{"ip": "10.7.0.9", "name": "box", "router": False}] and r["ends"] == ["10.7.0.1", "10.7.0.254"] and [x["vid"] for x in r["vlans"]] == [40], r
+assert ipam.refs(db, "nonsense/")["hosts"] == []
 assert len(set(COLORS)) == 7
 print("IPAM TEST OK")
