@@ -86,9 +86,24 @@ r = whole(ipam.show(db, "10.9.0.0/24")); c = r["cells"]
 assert r["known"]["name"] == "Office" and r["known"]["vlan"] == 90 and r["known"]["gateway"] == "10.9.0.1" and {b["kind"] for b in r["blocks"]} == {"net", "rest"}
 assert (c[0]["edge"], c[1]["edge"], c[255]["edge"], c[16]["edge"]) == ("net", "gw", "bc", "net") and c[101]["st"] == "dev" and c[101]["pool"] and c[7]["st"] == "res" and c[7]["name"] == "printer" and "pool" not in c[99]
 o = ipam.overview(db); assert [x["vid"] for x in o["vlans"]] == [90, 91] and o["vlans"][0]["nets"][0]["net"] == "10.9.0.0/24"
+v["devices"] = [{"key": "k", "mac": "02:00:00:00:00:09", "host": "", "comment": "", "identity": "", "probe": "", "model": "", "title": "", "vendor": "", "own": False, "ips": [{"ip": "10.9.0.60", "online": True, "static": False, "src": ["arp"], "dns": [], "last": None}]}]
+c = ipam.show(db, "10.9.0.0/24")["cells"][60]; assert c["name"] == "" and c["mac"] == "02:00:00:00:00:09" and c["st"] == "dev"
 # what a person wrote wins over the router
 ipam.save_net(db, {"net": "10.9.0.0/24", "name": "Main office", "vlan": "95"}, "jan"); x = ipam.show(db, "10.9.0.0/24")["known"]
 assert (x["name"], x["vlan"], x["auto"]["vlan"], x["gateway"]) == ("Main office", 95, 90, "10.9.0.1")
+
+# fields follow the router until taken over, may be kept empty, and can be given back; rows of older versions have no list
+known = lambda: ipam.show(db, "10.9.0.0/24")["known"]
+db.nets["10.9.0.0/24"]["own"] = None; x = known(); assert x["own"] == ["name", "vlan"] and x["name"] == "Main office" and x["gateway"] == "10.9.0.1"
+ipam.save_net(db, {"net": "10.9.0.0/24", "old": "10.9.0.0/24", "name": "", "vlan": "", "own": ["name", "vlan"], "customer": "Firm"}, "jan"); x = known(); assert (x["name"], x["vlan"], x["gateway"], x["customer"]) == ("", None, "10.9.0.1", "Firm")
+v["_segments"][0][1]["comment"] = "Renamed"; assert known()["name"] == "" and known()["auto"]["name"] == "Renamed"
+ipam.save_net(db, {"net": "10.9.0.0/24", "old": "10.9.0.0/24", "name": "ignored", "own": [], "customer": "Firm"}, "jan"); x = known(); assert (x["name"], x["vlan"], x["own"], x["customer"]) == ("Renamed", 90, [], "Firm")
+one = lambda i: ipam.show(db, "10.9.0.0/24")["cells"][i]
+ipam.save_ip(db, {"ip": "10.9.0.101", "name": "", "own": ["name"]}, "jan"); assert one(101)["name"] == "" and one(101)["st"] == "dev"; ipam.save_ip(db, {"ip": "10.9.0.101", "own": []}, "jan"); assert one(101)["name"] == "laptop" and not db.ips
+ipam.save_ip(db, {"ip": "10.9.0.200", "name": "", "own": ["name"]}, "jan"); assert one(200)["st"] == "free"; before = ipam.show(db, "10.9.0.0/24")["used"]; ipam.save_ip(db, {"ip": "10.9.0.200", "own": []}, "jan"); assert ipam.show(db, "10.9.0.0/24")["used"] == before
+vl = lambda: ipam.overview(db)["vlans"][0]
+ipam.save_vlan(db, {"vid": 90, "name": "", "note": "n", "own": ["name"]}); assert vl()["name"] == "" and vl()["auto"]["name"] == "vlan90"; ipam.save_vlan(db, {"vid": 90, "old": 90, "name": "x", "own": []}); assert vl()["name"] == "vlan90"; ipam.save_vlan(db, {"vid": 90, "delete": True})
+refused(ipam.save_net, db, {"net": "10.9.0.0/24", "old": "10.9.0.0/24", "own": ["user"]}, "jan")
 
 # IPv6: sections of 256 addresses, blocks inside them, addresses standing alone, no broadcast on small links
 v = view()

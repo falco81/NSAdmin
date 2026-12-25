@@ -91,6 +91,10 @@ SCHEMA = [
         name VARCHAR(100) NOT NULL DEFAULT '', customer VARCHAR(100) NOT NULL DEFAULT '', contact VARCHAR(200) NOT NULL DEFAULT '', address VARCHAR(200) NOT NULL DEFAULT '',
         acl VARCHAR(100) NOT NULL DEFAULT '', speed VARCHAR(60) NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', user VARCHAR(64) NOT NULL DEFAULT '', updated DATETIME NOT NULL DEFAULT UTC_TIMESTAMP())""",
     "CREATE TABLE IF NOT EXISTS ipam_vlans (vid SMALLINT UNSIGNED PRIMARY KEY, name VARCHAR(100) NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
+    # fields a person took over from the router, separated by commas; NULL in rows of older versions means those that are filled in
+    "ALTER TABLE ipam_nets ADD COLUMN IF NOT EXISTS own VARCHAR(60) NULL",
+    "ALTER TABLE ipam_ips ADD COLUMN IF NOT EXISTS own VARCHAR(60) NULL",
+    "ALTER TABLE ipam_vlans ADD COLUMN IF NOT EXISTS own VARCHAR(60) NULL",
 ]
 
 

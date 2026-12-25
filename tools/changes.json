@@ -1,4 +1,22 @@
 {
+  "1.9.3": {
+    "en": [
+      "Name, VLAN and gateway of a network, the name of a VLAN and the description of an address are filled in from MikroTik and follow it. Once you change or clear a field, updates leave it alone; Reset to the router gives it back",
+      "Coloured sheet: VLAN, mask, gateway, customer and contacts of a network are in a heading above its rows, no longer scattered in the first rows of the VLAN column",
+      "The plan says which values are read from MikroTik",
+      "A MAC address is no longer repeated as the name of a device",
+      "All looks were gone through with networks that are not divided: Blocks by size shows the map and what is in use instead of one empty area, cards and the board use the whole page, lanes do not repeat the same heading",
+      "IPv6: a /64 is no longer shown as /120 with a share of 256 addresses; the interface and VLAN name are left out when they only repeat the name"
+    ],
+    "cs": [
+      "Název, VLAN a brána sítě, název VLAN a popis adresy se předvyplní z MikroTiku a drží se ho. Jakmile pole změníte nebo smažete, aktualizace ho nechají být; Vrátit na router ho zase propojí",
+      "Barevný sešit: VLAN, maska, brána, zákazník a kontakty sítě jsou v záhlaví nad jejími řádky, ne rozházené v prvních řádcích sloupce VLAN",
+      "Plán ukazuje, které údaje jsou načtené z MikroTiku",
+      "MAC adresa se už neopakuje jako jméno zařízení",
+      "Všechny vzhledy jsou prověřené i s nerozdělenými sítěmi: Bloky podle velikosti ukazují mapu a obsazené adresy místo jedné prázdné plochy, karty a nástěnka využijí celou stránku, pásy neopakují stejné záhlaví",
+      "IPv6: síť /64 se už nezobrazuje jako /120 s podílem z 256 adres; rozhraní a název VLAN se vynechají, když jen opakují název sítě"
+    ]
+  },
   "1.9.2": {
     "en": [
       "Fixed: Show in the coloured sheet reveals all folded free IPv6 addresses in the sheet at once and does not open the panel of an address; the panel opens only after an address is chosen"

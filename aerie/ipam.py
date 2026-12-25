@@ -15,10 +15,35 @@ IP_TEXT = dict(NET_TEXT)
 STATES = ("", "used", "reserved")
 WINDOW = 8                                                       # bits of one page, 256 addresses
 SECTIONS = 8
+SYNCED = {"net": ("name", "vlan", "gateway"), "ip": ("name",), "vlan": ("name",)}   # fields a router fills in until somebody takes them over
 
 
 class IpamError(Exception):
     pass
+
+
+def taken(r: dict, kind: str) -> list[str]:
+    """Fields of a stored row that a person took over, even to keep them empty. The others follow the router."""
+    own = r.get("own")
+    return [k for k in SYNCED[kind] if (r[k] if own is None else k in own.split(","))]
+
+
+def _own(d: dict, x: dict, kind: str) -> str:
+    """The same for a form: without a list of fields those that are filled in; a field that is not taken over stores nothing."""
+    l = d.get("own")
+    if l is not None and (not isinstance(l, list) or any(k not in SYNCED[kind] for k in l)):
+        raise IpamError("wrong list of fields")
+    own = [k for k in SYNCED[kind] if (x[k] if l is None else k in l)]
+    for k in SYNCED[kind]:
+        if k not in own:
+            x[k] = None if k == "vlan" else ""
+    return ",".join(own)
+
+
+def router_name(lease: dict | None, dev: dict | None) -> str:
+    """What the router says about one address. A MAC address is not a name."""
+    s = (lease and (lease["host"] or lease["comment"])) or (dev and dev["name"]) or ""
+    return "" if s in [x["mac"] for x in (lease, dev) if x] else s
 
 
 # --------------------------------------------------------------------- reading
@@ -73,7 +98,8 @@ def addresses(db: DB, v: dict) -> dict:
                 x["dev"] = {"mac": d["mac"], "name": dhcp.title(d), "own": d["own"], "online": i["online"], "last": i["last"], "vendor": d["vendor"], "dhcp": "dhcpv6" in i["src"], "static": i["static"]}
     for r in db.q("SELECT * FROM ipam_ips"):
         if a := dhcp.addr(r["ip"]):
-            _use(book, a)["plan"] = {k: r[k] for k in ("state", *IP_TEXT)}
+            if a in book or r["state"] or any(r[k] for k in IP_TEXT):       # a name kept empty does not make the address used
+                _use(book, a)["plan"] = {k: r[k] for k in ("state", *IP_TEXT)} | {"own": taken(r, "ip")}
     return book
 
 
@@ -83,7 +109,7 @@ def networks(db: DB, v: dict, book: dict) -> list[dict]:
 
     def at(n, src: str) -> dict:
         x = out.setdefault(n, {"_n": n, "net": str(n), "v": n.version, "lo": int(n[0]), "hi": int(n[-1]), "p": n.prefixlen, "src": [], "planned": False, "vlan": None, "gateway": "",
-                               "iface": "", "color": "", **{k: "" for k in NET_TEXT}, "auto": {"name": "", "vlan": None, "gateway": ""}, "pools": []})
+                               "iface": "", "color": "", **{k: "" for k in NET_TEXT}, "auto": {"name": "", "vlan": None, "gateway": ""}, "own": [], "pools": []})
         if src not in x["src"]:
             x["src"].append(src)
         return x
@@ -113,7 +139,7 @@ def networks(db: DB, v: dict, book: dict) -> list[dict]:
     for r in db.q("SELECT * FROM ipam_nets"):
         x = at(ipaddress.ip_network(r["net"]), "plan")
         x["planned"] = True
-        x.update({k: r[k] for k in ("vlan", "gateway", "color", *NET_TEXT)}, updated=r["updated"], user=r["user"])
+        x.update({k: r[k] for k in ("vlan", "gateway", "color", *NET_TEXT)}, updated=r["updated"], user=r["user"], own=taken(r, "net"))
     # a /24 or /64 of the reverse zones and of private addresses in use, unless a network already covers it closely
     known = list(out)
     close = [n for n in known if n.prefixlen > (16 if n.version == 4 else 48)]
@@ -131,7 +157,7 @@ def networks(db: DB, v: dict, book: dict) -> list[dict]:
     for n in extra:
         if not any(c.version == n.version and c != n and n.subnet_of(c) for c in close):
             at(n, "dns")
-    names = {r["vid"]: r["name"] for r in db.q("SELECT vid, name FROM ipam_vlans")}
+    names = {x["vid"]: x["name"] for x in vlans(db, v, [])}
     rows = sorted(out.values(), key=lambda x: (x["v"], x["lo"], x["p"]))
     used = {4: sorted(int(a) for a in book if a.version == 4), 6: sorted(int(a) for a in book if a.version == 6)}
     stack, before = [], {}
@@ -143,9 +169,9 @@ def networks(db: DB, v: dict, book: dict) -> list[dict]:
         if stack:
             stack[-1]["kids"] += 1
         stack.append(x)
-        for k in ("name", "gateway"):
-            x[k] = x[k] or x["auto"][k]
-        x["vlan"] = x["vlan"] or x["auto"]["vlan"]
+        for k in SYNCED["net"]:
+            if k not in x["own"]:
+                x[k] = x["auto"][k]
         x["vlan_name"] = names.get(x["vlan"], "")
         x["live"] = "router" in x["src"] or "dhcp" in x["src"]
         x["used"] = count(used[x["v"]], x["lo"], x["hi"])
@@ -170,14 +196,17 @@ def vlans(db: DB, v: dict, nets: list[dict]) -> list[dict]:
     out: dict = {}
 
     def at(vid: int) -> dict:
-        return out.setdefault(vid, {"vid": vid, "name": "", "note": "", "planned": False, "routers": [], "nets": []})
+        return out.setdefault(vid, {"vid": vid, "name": "", "note": "", "planned": False, "auto": {"name": ""}, "own": [], "routers": [], "nets": []})
     for r in db.q("SELECT * FROM ipam_vlans"):
-        at(r["vid"]).update(name=r["name"], note=r["note"], planned=True)
+        at(r["vid"]).update(name=r["name"], note=r["note"], planned=True, own=taken(r, "vlan"))
     for r in v["_vlans"]:
         x = at(r["vid"])
         if r["name"] not in x["routers"]:
             x["routers"].append(r["name"])
-        x["name"] = x["name"] or r["comment"] or r["name"]
+        x["auto"]["name"] = x["auto"]["name"] or r["comment"] or r["name"]
+    for x in out.values():
+        if "name" not in x["own"]:
+            x["name"] = x["auto"]["name"]
     for n in nets:
         if n["vlan"]:
             at(n["vlan"])["nets"].append({k: n[k] for k in ("net", "name", "color", "used", "customer")})
@@ -251,7 +280,7 @@ def cell(ver: int, i: int, a, x: dict | None, b: dict) -> dict:
             c["st"] = "res" if fixed and not (d and d["online"]) else "dev"
         elif p and (p["state"] or any(p[k] for k in IP_TEXT)):
             c["st"] = "dev" if p["state"] == "used" else "res"
-        c["name"] = (p and p["name"]) or (names[0] if names else "") or (l and (l["host"] or l["comment"]) or "") or (d["name"] if d else "")
+        c["name"] = (p and p["name"]) or (names[0] if names else "") or ("" if p and "name" in p["own"] else router_name(l, d))
         c["names"], c["ptr"] = x["a"], x["ptr"]
         if d or l:
             c |= {"mac": d and d["mac"] or l and l["mac"] or "", "online": bool(d and d["online"] or l and l["online"]), "last": d["last"] if d else None, "vendor": d["vendor"] if d else "",
@@ -431,6 +460,7 @@ def save_net(db: DB, d: dict, user: str) -> str:
             raise IpamError("the gateway must be an address of this network")
         g = str(a)
     x["gateway"] = g
+    x["own"] = _own(d, x, "net")
     if old != str(n) and db.one("SELECT net FROM ipam_nets WHERE net=%s", str(n)):
         raise IpamError("this network is already in the plan")
     if old and old != str(n):
@@ -467,6 +497,7 @@ def save_ip(db: DB, d: dict, user: str) -> str:
     x, st = _text(d, IP_TEXT), str(d.get("state") or "")
     if st not in STATES:
         raise IpamError("choose the state of the address")
+    x["own"] = _own(d, x, "ip")
     if not st and not any(x.values()):
         db.x("DELETE FROM ipam_ips WHERE ip=%s", str(a))
         return str(a)
@@ -485,11 +516,12 @@ def save_vlan(db: DB, d: dict) -> int:
         db.x("DELETE FROM ipam_vlans WHERE vid=%s", vid)
         return vid
     x = _text(d, {"name": 100, "note": 2000})
+    x["own"] = _own(d, x, "vlan")
     if old != vid and db.one("SELECT vid FROM ipam_vlans WHERE vid=%s", vid):
         raise IpamError("this VLAN is already in the plan")
     if old and old != vid:
         db.x("DELETE FROM ipam_vlans WHERE vid=%s", old)
-    db.x("INSERT INTO ipam_vlans (vid, name, note) VALUES (%s,%s,%s) ON DUPLICATE KEY UPDATE name=VALUES(name), note=VALUES(note)", vid, x["name"], x["note"])
+    db.x("INSERT INTO ipam_vlans (vid, name, note, own) VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE name=VALUES(name), note=VALUES(note), own=VALUES(own)", vid, x["name"], x["note"], x["own"])
     return vid
 
 

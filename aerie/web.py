@@ -466,7 +466,7 @@ def address(req):
         other += [{"ip": x["ip"], "name": ""} for x in dev["ips"] if x["ip"] not in seen | {key} and x.get("kind") != "random"]
     out = {"ip": key, "segments": dhcp.segments(v, dhcp.network(key)), "records": own, "ptr": rev, "reverse": max(zones, key=lambda z: len(z["name"]), default=None), "others": other,
            "refs": [{"rtype": r["rtype"], "name": r["fqdn"].rstrip("."), "target": r["target"].rstrip("."), "zone_id": r["zone_id"]} for r in rows if "target" in r and r["target"].lower() in names],
-           "pool": ip.version == 4 and any(a <= int(ip) <= b for n in v["networks"] for a, b in n["_r"]), "asked": int(asked), "plan": note, "net": ipam.public(net), "device": None, "lease": None}
+           "pool": ip.version == 4 and any(a <= int(ip) <= b for n in v["networks"] for a, b in n["_r"]), "asked": int(asked), "plan": note and {**note, "own": ipam.taken(note, "ip")}, "router_name": ipam.router_name(lease, dev and {"mac": dev["mac"], "name": dhcp.title(dev)}), "net": ipam.public(net), "device": None, "lease": None}
     if dev:
         x = next(x for x in dev["ips"] if x["ip"] == key)
         out["device"] = {**{k: dev[k] for k in ("key", "mac", "host", "comment", "identity", "model", "port", "own", "probe", "title", "vendor", "services", "random_mac")}, "title_text": dhcp.title(dev),
