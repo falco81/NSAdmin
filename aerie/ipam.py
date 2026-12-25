@@ -4,6 +4,7 @@ Nothing here changes DNS or a router. A network known only to a router is shown 
 from __future__ import annotations
 
 import ipaddress
+import json
 from bisect import bisect_left, bisect_right
 
 from . import core, dhcp
@@ -12,6 +13,7 @@ from .store import DB
 COLORS = ("blue", "gold", "green", "violet", "coral", "pink", "teal")
 NET_TEXT = {"name": 100, "customer": 100, "contact": 200, "address": 200, "acl": 100, "speed": 60, "note": 2000}
 IP_TEXT = dict(NET_TEXT)
+LOOKS = tuple(str(i) for i in range(1, 11))
 STATES = ("", "used", "reserved")
 WINDOW = 8                                                       # bits of one page, 256 addresses
 SECTIONS = 8
@@ -417,6 +419,90 @@ def subnet_of(nets: list[dict], a) -> dict | None:
     return max((n for n in nets if n["v"] == a.version and n["lo"] <= int(a) <= n["hi"]), key=lambda n: n["p"], default=None)
 
 
+def ending(n, text: str):
+    """An address from what somebody typed: a whole address, or only its end inside a network."""
+    text = str(text or "").strip().lower()
+    a = dhcp.addr(text) if "/" not in text and "%" not in text else None
+    if n.version == 4:
+        if a is not None:
+            return a
+        p = text.lstrip(".").split(".")
+        if len(p) > 3 or not all(x.isascii() and x.isdigit() and len(x) < 4 for x in p):
+            return None
+        return dhcp.addr(".".join(str(n[0]).split(".")[:4 - len(p)] + [str(int(x)) for x in p]))
+    if a is None:
+        p = text.lstrip(":").split(":")
+        if len(p) > 7 or not all(0 < len(x) < 5 for x in p):
+            return None
+        a = dhcp.addr(":".join(n[0].exploded.split(":")[:8 - len(p)] + p))
+    elif a.version == 6 and a not in n and int(a) >> 64 == 0:
+        a = ipaddress.IPv6Address(int(n[0]) >> 64 << 64 | int(a))   # ::1:20 means the end of this network
+    return a
+
+
+def offers(n, nets: list[dict], book: dict) -> list[dict]:
+    """Free addresses worth offering: the first one, the one after the last address in use, and in IPv6 the next empty section."""
+    lo, hi, ver = int(n[0]), int(n[-1]), n.version
+    mk = ipaddress.IPv4Address if ver == 4 else ipaddress.IPv6Address
+    keys = {int(a) for a in book if a.version == ver and a in n}
+    small = [x for x in nets if x["v"] == ver and x["lo"] <= hi and x["hi"] >= lo]
+    pools = [q for x in small for q in x["pools"]]
+    skip = {x[k] for x in small for k in ("lo", "hi")} | {int(dhcp.addr(x["gateway"])) for x in small if x["gateway"]} | ({lo, hi} if n.prefixlen < n.max_prefixlen - 1 else set())
+
+    def first(i: int) -> int | None:
+        for _ in range(70000):
+            if i > hi:
+                return None
+            r = next((q for p, q in pools if p <= i <= q), None)
+            if r is not None:
+                i = r + 1
+            elif i in keys or i in skip:
+                i += 1
+            else:
+                return i
+        return None
+    # addresses that devices made up are far away from those given by people
+    near = [i for i in keys if not any(p <= i <= q for p, q in pools) and (ver == 4 or i - lo < 2 ** 32)]
+    top = max(near, default=lo)
+    l = [("first", first(lo)), ("after", first(top + 1))]
+    if ver == 6 and hi - lo > 255:
+        l.append(("section", first(((top >> WINDOW) + 1) << WINDOW)))
+    out: list[dict] = []
+    for why, i in l:
+        if i is not None and str(mk(i)) not in [x["ip"] for x in out]:
+            out.append({"why": why, "ip": str(mk(i))})
+    return out
+
+
+def check(db: DB, net: str, text: str) -> dict:
+    """Is an address free? Answers while it is being typed, with free addresses to offer and what is around."""
+    v = dhcp.view(db)
+    book = addresses(db, v)
+    nets = networks(db, v, book)
+    n = find(nets, net)
+    whole = min(n.prefixlen, 64) if n.version == 6 else min(n.prefixlen // 8, 3) * 8
+    base = ipaddress.ip_network((n[0], whole), strict=False)[0]
+    out: dict = {"net": str(n), "prefix": ".".join(str(base).split(".")[:whole // 8]) + "." if n.version == 4 else str(base), "offers": offers(n, nets, book), "ip": "", "state": "", "near": []}
+    if not str(text or "").strip():
+        return out
+    a = ending(n, text)
+    if a is None or a.is_multicast or a.is_loopback or a.is_unspecified:
+        return out | {"state": "bad"}
+
+    def look(b) -> dict:
+        x = subnet_of(nets, b)
+        return cell(b.version, 0, b, book.get(b), {"kind": "net" if x else "free", "net": x})
+    x, c = subnet_of(nets, a), look(a)
+    state = "used" if c["st"] not in ("free", "none") or c.get("edge") == "gw" else c["edge"] if c.get("edge") == "net" or c.get("edge") == "bc" and a.version == 4 else "free"
+    small, step = (24, 32) if a.version == 4 else (64, 32)
+    low = int(a) // step * step
+    out["near"] = [{"i": i} | {k: y[k] for k in ("ip", "st", "edge", "pool", "name") if y.get(k)} for i in range(step) for y in (look(type(a)(low + i)),)]
+    keep = n if a.version == n.version and a in n else x["_n"] if x else ipaddress.ip_network((a, small), strict=False)
+    # a large network is a map of small ones, the address is seen only in the small one
+    where = keep if keep.prefixlen >= small else ipaddress.ip_network((a, small), strict=False)
+    return out | {"ip": str(a), "state": state, "cell": c, "pool": bool(c.get("pool")), "outside": a not in n if a.version == n.version else True, "within": public(x), "open": str(where)}
+
+
 # --------------------------------------------------------------------- writing
 
 def _text(d: dict, limits: dict) -> dict:
@@ -523,6 +609,24 @@ def save_vlan(db: DB, d: dict) -> int:
         db.x("DELETE FROM ipam_vlans WHERE vid=%s", old)
     db.x("INSERT INTO ipam_vlans (vid, name, note, own) VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE name=VALUES(name), note=VALUES(note), own=VALUES(own)", vid, x["name"], x["note"], x["own"])
     return vid
+
+
+def look(db: DB) -> str:
+    """The look of the plan, one for the whole application."""
+    if r := db.one("SELECT v FROM settings WHERE k='ipam'"):
+        return str(json.loads(r["v"]).get("look") or "1")
+    # up to version 1.9.3 everybody had their own; the first administrator who chose one decides
+    for u in db.q("SELECT prefs FROM users ORDER BY role='admin' DESC, last_login DESC"):
+        if (k := json.loads(u["prefs"] or "{}").get("ipam")) in LOOKS:
+            return save_look(db, k)
+    return "1"
+
+
+def save_look(db: DB, k) -> str:
+    if str(k) not in LOOKS:
+        raise IpamError("choose one of the offered looks")
+    db.x("REPLACE INTO settings (k, v) VALUES ('ipam',%s)", json.dumps({"look": str(k)}))
+    return str(k)
 
 
 HEAD = ["Address", "Network", "State", "Name", "MAC", "VLAN", "Network name", "Customer", "Contact address", "Technical contact", "ACL list", "Speed", "Note"]

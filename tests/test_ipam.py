@@ -122,6 +122,31 @@ assert ipam.free(db, "2001:db8:20::/48", 64)[0]["net"] == "2001:db8:20::/64"
 assert ipam.split(db, "10.30.0.0/24", 26, "jan") == 4 and ipam.split(db, "10.30.0.0/24", 26, "jan") == 0 and ipam.remove(db, "10.30.0.0/24", True) == 4 and ipam.remove(db, "10.20.30.0/28", False) == 1
 assert db.nets.get("10.20.0.0/16")
 
+# adding one address: only its end is typed
+C = lambda n, x="": ipam.check(db, n, x)
+n4, n6 = ipaddress.ip_network("10.20.30.0/24"), ipaddress.ip_network("2001:db8:20:4::/64")
+for x, y in {"20": "10.20.30.20", ".7": "10.20.30.7", "31.5": "10.20.31.5", "10.20.30.9": "10.20.30.9", "300": None, "a": None, "1.": None, "": None, "10.0.0.0/8": None}.items(): r = ipam.ending(n4, x); assert (r and str(r)) == y, (x, r)
+for x, y in {"20": "2001:db8:20:4::20", "1:20": "2001:db8:20:4::1:20", "::1:20": "2001:db8:20:4::1:20", ":9": "2001:db8:20:4::9", "a:b:c:d": "2001:db8:20:4:a:b:c:d", "2001:db8:20:4::ff": "2001:db8:20:4::ff", "FFFF": "2001:db8:20:4::ffff", "12345": None, "x": None, "1:": None}.items(): r = ipam.ending(n6, x); assert (r and str(r)) == y, (x, r)
+assert str(ipam.ending(ipaddress.ip_network("2001:db8::30/125"), "35")) == "2001:db8::35"
+r = C("10.20.30.0/24"); assert r["prefix"] == "10.20.30." and r["state"] == "" and [(o["why"], o["ip"]) for o in r["offers"]] == [("first", "10.20.30.1"), ("after", "10.20.30.101")], r["offers"]
+assert [C("10.20.30.0/24", x)["state"] for x in ("2", "3", "16", "31", "17", "zz")] == ["used", "free", "net", "bc", "used", "bad"]
+r = C("10.20.30.0/24", "100"); assert r["cell"]["name"] == "lost.example.net" and len(r["near"]) == 32 and r["near"][4]["ip"] == "10.20.30.100" and r["open"] == "10.20.30.0/24" and not r["outside"]
+r = C("10.20.30.16/28", "3"); assert r["outside"] and r["state"] == "free" and C("10.20.0.0/16", "77.5")["open"] == "10.20.77.0/24"
+r = C("2001:db8:20:4::/64", "1:20"); assert r["prefix"] == "2001:db8:20:4::" and r["state"] == "free" and r["ip"] == "2001:db8:20:4::1:20" and {o["why"]: o["ip"] for o in r["offers"]}["section"] == "2001:db8:20:4::100", r["offers"]
+assert C("2001:db8:20:4::/64", "12")["state"] == "used" and C("2001:db8:20:4::/64", "0")["state"] == "net" and C("2001:db8:20:4::/64", "ffff:ffff:ffff:ffff")["state"] == "free"
+v = view(networks=[{"address": "10.9.0.0/24", "comment": "", "gateway": "10.9.0.1", "_r": [(int(ipaddress.ip_address("10.9.0.2")), int(ipaddress.ip_address("10.9.0.199")))]}])
+r = C("10.9.0.0/24", "50"); assert r["pool"] and r["state"] == "free" and r["offers"][0]["ip"] == "10.9.0.200", r["offers"]
+v = view()
+
+# the look is one for everybody; the choice an administrator made in an older version is taken over
+class Look:
+    def __init__(self, *prefs): self.v, self.users = None, [{"prefs": p} for p in prefs]
+    def one(self, sql): return self.v and {"v": self.v}
+    def q(self, sql): return self.users
+    def x(self, sql, v): self.v = v
+l = Look("{}", '{"ipam": "99"}', '{"ipam": "4"}', '{"ipam": "7"}'); assert ipam.look(l) == "4" and l.v; l.users = []; assert ipam.look(l) == "4" and ipam.save_look(l, 10) == ipam.look(l) == "10"
+assert ipam.look(Look("{}")) == "1" and refused(ipam.save_look, l, "11")
+
 # input
 bad = [{"net": "10.0.0.0"}, {"net": "x/24"}, {"net": "10.0.0.0/4"}, {"net": "10.1.0.0/24", "gateway": "10.2.0.1"}, {"net": "10.1.0.0/24", "vlan": "5000"}, {"net": "10.1.0.0/24", "color": "url(x)"}, {"net": "10.1.0.0/24", "name": "x" * 101}, {"net": "10.20.0.0/16"}]
 for d in bad: refused(ipam.save_net, db, d, "jan")

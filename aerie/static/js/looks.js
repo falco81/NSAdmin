@@ -1,6 +1,6 @@
 // Ten ways to draw one network of the IP plan. All of them get the same data, so switching the look never changes what is shown.
 import { html, useState, Ico, Btn, Empty, toast, fail } from "./ui.js";
-import { t, ago, lang } from "./i18n.js";
+import { t, ago } from "./i18n.js";
 import { S, api, set, go } from "./state.js";
 import { utc } from "./network.js";
 
@@ -155,7 +155,7 @@ export const LOOKS = [
   ["8", () => t("Map and sheet"), () => t("The map on the left, rows of the chosen network on the right."), MapSheet],
   ["9", () => t("Whole range"), () => t("All /24 or /64 networks around, the open one is divided below."), Range],
   ["10", () => t("Prefixes and rows of 16"), () => t("A list of networks and only 16 addresses in a row, made for IPv6."), Rows16]];
-export const lookOf = () => LOOKS.find(l => l[0] === S.me?.prefs?.ipam) || LOOKS[0];
+export const lookOf = () => LOOKS.find(l => l[0] === S.me?.look) || LOOKS[0];
 export const Look = ({ x, k }) => { const V = (LOOKS.find(l => l[0] === k) || LOOKS[0])[3]; return html`<${V} x=${x}/>`; };
 
 // ------------------------------------------------------- Settings: choosing the look
@@ -172,6 +172,6 @@ function demo() {
 }
 export function LookSettings() {
   const [d] = useState(demo), cur = lookOf()[0], f = () => { }, x = { d, sel: 2, setSel: f, open: f, openNet: f, create: f, edit: f, ed: false, f: "", only: "all" };
-  const pick = async k => { const p = { lang: lang(), theme: document.documentElement.dataset.theme || "dark", ...S.me.prefs, ipam: k }; S.me.prefs = p; set({}); try { await api("/me", { prefs: p }); toast(t("Saved")); } catch (e) { fail(e); } };
-  return html`<section class="stack"><div><h2>${t("Look of the IP plan")}</h2><p class="dim">${t("Saved with your account, other people can use a different one. The previews show an invented network.")}</p></div><div class="lpick" role="radiogroup" aria-label=${t("Look of the IP plan")}>${LOOKS.map(([k, name, text]) => html`<label key=${k} for=${"look" + k} class=${"lcard" + (k === cur ? " on" : "")}><span class="lprev" aria-hidden="true" inert><span><${Look} x=${x} k=${k}/></span></span><span class="row top"><input type="radio" name="look" id=${"look" + k} value=${k} checked=${k === cur} onChange=${() => pick(k)}/><span class="grow"><b>${k}. ${name()}</b>${k === "1" && html` <span class="tag">${t("default")}</span>`}<span class="small dim">${text()}</span></span></span></label>`)}</div><div><${Btn} icon="layers" onClick=${() => go("/ipam")}>${t("Open the IP plan")}</${Btn}></div></section>`;
+  const pick = async k => { const was = S.me.look; S.me.look = k; set({}); try { await api("/ipam/look", { look: k }); toast(t("Saved")); } catch (e) { S.me.look = was; set({}); fail(e); } };
+  return html`<section class="stack"><div><h2>${t("Look of the IP plan")}</h2><p class="dim">${t("One look for the whole application and everybody, it stays until it is changed here. The previews show an invented network.")}</p></div><div class="lpick" role="radiogroup" aria-label=${t("Look of the IP plan")}>${LOOKS.map(([k, name, text]) => html`<label key=${k} for=${"look" + k} class=${"lcard" + (k === cur ? " on" : "")}><span class="lprev" aria-hidden="true" inert><span><${Look} x=${x} k=${k}/></span></span><span class="row top"><input type="radio" name="look" id=${"look" + k} value=${k} checked=${k === cur} onChange=${() => pick(k)}/><span class="grow"><b>${k}. ${name()}</b>${k === "1" && html` <span class="tag">${t("default")}</span>`}<span class="small dim">${text()}</span></span></span></label>`)}</div><div><${Btn} icon="layers" onClick=${() => go("/ipam")}>${t("Open the IP plan")}</${Btn}></div></section>`;
 }

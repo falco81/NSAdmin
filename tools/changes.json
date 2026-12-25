@@ -1,4 +1,18 @@
 {
+  "1.9.4": {
+    "en": [
+      "IP plan: Add an address, the same for IPv4 and IPv6. Only the end of the address is typed and it is seen at once whether it is free, in use, reserved for the network or in a DHCP range",
+      "It offers the first free address, the one after the last in use and an empty IPv6 section, and shows a small map of what is around",
+      "From there it goes straight to the names in DNS",
+      "The look of the IP plan is chosen only in Settings by an administrator, is the same for everybody and stays until it is changed there"
+    ],
+    "cs": [
+      "IP plán: Přidat adresu, stejně pro IPv4 i IPv6. Píše se jen konec adresy a hned je vidět, jestli je volná, obsazená, vyhrazená pro síť nebo v rozsahu DHCP",
+      "Nabídne první volnou adresu, adresu za poslední obsazenou a prázdný úsek IPv6 a ukáže malou mapu okolí",
+      "Odtud se jde rovnou na jména v DNS",
+      "Vzhled IP plánu se vybírá jen v Nastavení, volí ho správce, platí pro celou aplikaci a zůstává, dokud se tam nezmění"
+    ]
+  },
   "1.9.3": {
     "en": [
       "Name, VLAN and gateway of a network, the name of a VLAN and the description of an address are filled in from MikroTik and follow it. Once you change or clear a field, updates leave it alone; Reset to the router gives it back",

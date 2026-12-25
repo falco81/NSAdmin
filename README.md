@@ -156,7 +156,8 @@ Settings, tab Scan. The server pings its own networks, tries a few common TCP po
 
 The plan joins three sources: networks, VLANs, gateways and devices from MikroTik routers and their DHCP servers, names and reverse zones from DNS, and what people write into it. A network known only from a router or a reverse zone is there without any work; editing it stores your name, customer or note, and those have precedence.
 
-- **Plan** draws one network in the chosen look, others are one click away like sheets of a spreadsheet. The list of all networks and VLANs is on its own tabs.
+- **Plan** draws one network in the look chosen in Settings for the whole application, others are one click away like sheets of a spreadsheet. The list of all networks and VLANs is on its own tabs.
+- **Add an address** needs only the end of the address, tells at once whether it is free and offers free ones. It works the same for IPv4 and IPv6.
 - **Fields from MikroTik** (name, VLAN and gateway of a network, name of a VLAN, description of an address) follow the router. A field that is changed or cleared keeps its own value, *Reset to the router* gives it back.
 - **Networks** can be created, divided into equal parts, merged, or found by size with *Find free space*. A network inside another one becomes its subnet by itself.
 - **Addresses** open the same panel as the address map, with DNS records and the notes of the plan together.

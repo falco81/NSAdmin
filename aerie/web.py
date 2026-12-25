@@ -172,7 +172,8 @@ def login(req, d):
         db.x("UPDATE users SET last_login=UTC_TIMESTAMP() WHERE id=%s", u["id"])
         db.audit(name, ip, "login")
         new = updates.newest(db) if u["role"] == "admin" else ""
-    r = js({"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new})
+        look = ipam.look(db)
+    r = js({"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new, "look": look})
     r.set_cookie(COOKIE, tok, secure=True, httponly=True, samesite="strict", path="/", max_age=cfg.session_hours * 3600)
     return r
 
@@ -191,7 +192,8 @@ def me(req):
     u = req.state.user
     with connect() as db:
         new = updates.newest(db) if u["role"] == "admin" else ""
-    return {"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new}
+        look = ipam.look(db)
+    return {"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new, "look": look}
 
 
 def need_pw(p: str) -> str:
@@ -205,7 +207,7 @@ def me_save(req, d):
     u = req.state.user
     with connect() as db:
         if "prefs" in d:
-            p = {k: str(v)[:40] for k, v in d["prefs"].items() if k in ("lang", "theme", "ipam")}
+            p = {k: str(v)[:40] for k, v in d["prefs"].items() if k in ("lang", "theme")}
             db.x("UPDATE users SET prefs=%s WHERE id=%s", json.dumps(p), u["id"])
         if "password" in d:
             if not check_pw(str(d.get("old", "")), db.one("SELECT password FROM users WHERE id=%s", u["id"])["password"]):
@@ -535,6 +537,21 @@ def ipam_free(req):
     p = req.query_params.get("prefix", "")
     with connect() as db:
         return {"free": ipam.free(db, req.query_params.get("net", ""), int(p) if p.isdigit() else 0)}
+
+
+@api()
+def ipam_check(req):
+    with connect() as db:
+        return ipam.check(db, req.query_params.get("net", ""), req.query_params.get("ip", "")[:60])
+
+
+@api("admin", body=True)
+def ipam_look(req, d):
+    """The look of the IP plan is one for the whole application."""
+    with connect() as db:
+        look = ipam.save_look(db, d.get("look"))
+        db.audit(req.state.user["name"], client_ip(req), "plan.look", look)
+    return {"look": look}
 
 
 @api("editor", body=True)
@@ -1400,7 +1417,7 @@ async def lifespan(_):
 app = Starlette(lifespan=lifespan, routes=[
     R("/login", login, "POST"), R("/logout", logout, "POST"), R("/me", me), R("/me", me_save, "POST"),
     R("/users", users), R("/users", user_save, "POST"), R("/users/{id:int}", user_save, "POST"),
-    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
+    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
