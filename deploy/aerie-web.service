@@ -16,7 +16,8 @@ StateDirectory=aerie
 StateDirectoryMode=0755
 UMask=0007
 NoNewPrivileges=yes
-ProtectSystem=strict
+# full, not strict: backups go to folders chosen by the administrator; the account itself owns nothing else
+ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

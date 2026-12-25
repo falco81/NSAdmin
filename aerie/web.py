@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, conffile, core, dhcp, qlog, release, routeros, scan, tools
+from . import __version__, agent, backup as backups, conffile, core, dhcp, qlog, release, remote, routeros, scan, targets, tools, updates
 from .config import cfg
 from .store import connect, version_text
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
@@ -125,7 +125,7 @@ def api(role: str | None = "viewer", body: bool = False):
                 return js({"error": m, **({"code": "drift"} if m.startswith("conflict:") else {})}, 409 if m.startswith("conflict:") else 422)
             except routeros.Untrusted as e:
                 return js({"error": str(e), "code": "untrusted", "cert": e.cert, "changed": e.changed}, 409)
-            except (ZoneError, backups.BackupError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
+            except (ZoneError, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
                 return js({"error": str(e)}, 422)
             except (KeyError, TypeError) as e:
                 import traceback
@@ -171,7 +171,8 @@ def login(req, d):
              req.headers.get("user-agent", "")[:255])
         db.x("UPDATE users SET last_login=UTC_TIMESTAMP() WHERE id=%s", u["id"])
         db.audit(name, ip, "login")
-    r = js({"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__})
+        new = updates.newest(db) if u["role"] == "admin" else ""
+    r = js({"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new})
     r.set_cookie(COOKIE, tok, secure=True, httponly=True, samesite="strict", path="/", max_age=cfg.session_hours * 3600)
     return r
 
@@ -188,7 +189,9 @@ def logout(req):
 @api()
 def me(req):
     u = req.state.user
-    return {"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__}
+    with connect() as db:
+        new = updates.newest(db) if u["role"] == "admin" else ""
+    return {"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new}
 
 
 def need_pw(p: str) -> str:
@@ -947,35 +950,191 @@ def backup_delete(req, d):
     return {"ok": True}
 
 
+# ------------------------------------------------------------ whole backups
+
+@api("admin")
+def rbackup(req):
+    return remote.view()
+
+
+@api("admin")
+def rbackup_file(req):
+    """A file prepared by a finished task. Only the administrator who sees its random name can take it."""
+    st = remote.STAGED.get(req.query_params.get("id", ""))
+    if not st or "file" not in st:
+        raise ApiError("backup not found", 404)
+    name = os.path.basename(st["file"])
+    remote.audit(req.state.user["name"], client_ip(req), "remote.download", name)
+    return FileResponse(st["file"], media_type="application/octet-stream", filename=name)
+
+
+def rb_settings(d, by, ip):
+    with connect() as db:
+        old = backups.get(db, "rbackup", remote.DEFAULT)
+        s = remote.clean(d, old)
+        backups.put(db, "rbackup", s)
+        if (s["enabled"], s["time"], s["weekday"]) != (old["enabled"], old["time"], old["weekday"]) or not old["password"]:
+            backups.put(db, "rbackup_state", {**remote.STATUS, "last": datetime.now().isoformat()})      # the first one comes at the chosen time
+        db.audit(by, ip, "remote.settings", json.dumps({k: v for k, v in s.items() if k not in ("password", "old_password", "hint")}) + (" password changed" if s["password"] != old["password"] else ""))
+    return {"ok": True}
+
+
+def rb_target(d, by, ip):
+    t = remote.set_target(d)
+    remote.audit(by, ip, "remote.target", f"{t['name']} ({t['kind']})")
+    return {"target": targets.public(t)}
+
+
+def rb_switch(d, by, ip):
+    with connect() as db:
+        t = remote.find(db, d["id"])
+    remote.change(t["id"], enabled=bool(d["enabled"]))
+    remote.audit(by, ip, "remote.target", f"{t['name']} {'on' if d['enabled'] else 'off'}")
+    return {"ok": True}
+
+
+def rb_remove(d, by, ip):
+    with remote.LOCK, connect() as db:
+        t = remote.find(db, d["id"])
+        remote.save_targets(db, [x for x in remote.load_targets(db) if x["id"] != t["id"]])
+        db.audit(by, ip, "remote.target.delete", t["name"])
+    return {"ok": True}
+
+
+def rb_stored(d):
+    with connect() as db:
+        return remote.find(db, d["id"])
+
+
+def rb_test(d, by, ip):
+    """Tests what is in the form, also before it is saved. Stored secrets are used when they were not typed again."""
+    if d.get("id"):
+        old = rb_stored(d)
+        t = targets.clean(d, old) if "path" in d else old
+    else:
+        t = targets.clean(d)
+    r = targets.test(t)
+    if d.get("id"):
+        remote.change(t["id"], tested={"at": int(time.time()), "ok": r["ok"], "error": r.get("error", "")})
+    return r
+
+
+def rb_key(d, by, ip):
+    """The SSH key of a target: a new one, an own one, forgotten or shown."""
+    t, do = rb_stored(d), d["do"]
+    if t["kind"] not in ("sftp", "scp"):
+        raise ApiError("this kind of target has no SSH key")
+    if do == "make":
+        k, pub = targets.make_key(f"aerie@{remote.HOST}")
+        remote.change(t["id"], key=dhcp.seal(k), pub=pub, key_pass=None, ssh_cert="")
+    elif do == "own":
+        pw = str(d.get("password") or "")
+        k, pub = targets.public_half(str(d["text"]), pw)
+        remote.change(t["id"], key=dhcp.seal(k), pub=pub, key_pass=dhcp.seal(pw) if pw else None, ssh_cert="")
+    elif do == "forget":
+        remote.change(t["id"], key=None, pub=None, key_pass=None, ssh_cert="")
+    else:
+        raise ApiError("unknown action")
+    remote.audit(by, ip, "remote.key." + do, t["name"])
+    return {"target": targets.public(rb_stored(d))}
+
+
+def rb_key_text(d, by, ip):
+    t = rb_stored(d)
+    if not t.get("key"):
+        raise ApiError("there is no key")
+    remote.audit(by, ip, "remote.key.download", t["name"])
+    return {"text": targets.secret(t, "key")}
+
+
+def rb_hostkey(d, by, ip):
+    """Host key of the server: shown, trusted (only the one the server shows right now) or forgotten."""
+    t, do = rb_stored(d), d["do"]
+    if do == "forget":
+        remote.change(t["id"], hostkey=None)
+    else:
+        now = targets.keyscan(t)
+        if do == "show":
+            return {"fingerprints": targets.fingerprints(now), "known": t.get("hostkey") == now}
+        if sorted(targets.fingerprints(now)) != sorted(d.get("fingerprints") or []):
+            raise ApiError("the server shows a different host key than a moment ago, compare it again")
+        remote.change(t["id"], hostkey=now)
+    remote.audit(by, ip, "remote.hostkey." + do, t["name"])
+    return {"target": targets.public(rb_stored(d))}
+
+
+def rb_cert(d, by, ip):
+    """Client certificate for FTPS."""
+    t, do = rb_stored(d), d["do"]
+    if t["kind"] != "ftps":
+        raise ApiError("this kind of target has no certificate")
+    if do == "forget":
+        remote.change(t["id"], client_cert=None, client_key=None)
+    else:
+        k, c = targets.make_cert(f"aerie@{remote.HOST}") if do == "make" else targets.own_cert(base64.b64decode(d["data"]), str(d.get("password") or ""))
+        remote.change(t["id"], client_cert=c, client_key=dhcp.seal(k))
+    remote.audit(by, ip, "remote.cert." + do, t["name"])
+    return {"target": targets.public(rb_stored(d))}
+
+
+def rb_forget(d, by, ip):
+    """Removes entries from the list of runs or of tried backups. The backups stay where they are."""
+    key = {"runs": "rbackup_runs", "verified": "rbackup_verified"}[d["list"]]
+    with remote.LOCK, connect() as db:
+        l = backups.get(db, key, {"l": []})["l"]
+        backups.put(db, key, {"l": [x for x in l if "at" in d and x["at"] != d["at"]]})
+        db.audit(by, ip, "remote.list.clear", d["list"])
+    return {"ok": True}
+
+
+RB = {
+    "settings": rb_settings, "target": rb_target, "switch": rb_switch, "remove": rb_remove, "test": rb_test, "key": rb_key, "keytext": rb_key_text, "hostkey": rb_hostkey, "cert": rb_cert, "forget": rb_forget,
+    "job": lambda d, by, ip: remote.job(),
+    "guide": lambda d, by, ip: remote.guide(),
+    "list": lambda d, by, ip: {"items": remote.listing(rb_stored(d))},
+    "upload": lambda d, by, ip: remote.upload(d),
+    "run": lambda d, by, ip: remote.start("backup", lambda step: remote.run(step, by, ip)),
+    "verify": lambda d, by, ip: remote.start("verify", lambda step: remote.verify(step, str(d.get("id") or ""), str(d.get("name") or ""), by, ip)),
+    "download": lambda d, by, ip: remote.start("fetch" if d.get("id") else "download", lambda step: remote.offer(step, str(d.get("id") or ""), str(d.get("name") or ""))),
+    "inspect": lambda d, by, ip: remote.start("inspect", lambda step: remote.inspect(step, str(d.get("id") or ""), str(d.get("name") or ""), str(d.get("upload") or ""), str(d.get("password") or ""))),
+    "restore": lambda d, by, ip: remote.start("restore", lambda step: remote.restore(step, str(d["staged"]), list(d["parts"]), by, ip)),
+}
+
+
+@api("admin", body=True)
+def rbackup_do(req, d):
+    f = RB.get(req.path_params["act"])
+    if not f:
+        raise ApiError("unknown action", 404)
+    return f(d, req.state.user["name"], client_ip(req))
+
+
 # ------------------------------------------------------------------ updates
-
-def update_url(db) -> str:
-    return backups.get(db, "update_url", {}).get("url") or release.DEFAULT_URL
-
 
 @api("admin")
 def update_view(req):
     with connect() as db:
-        url, last = update_url(db), backups.get(db, "update_check", {})
-    if last.get("url") != url:                                   # found at another address
-        last = {}
+        url, (found, at), auto = updates.url(db), updates.known(db), updates.schedule(db)
     try:
         st = agent.call("update_status")
     except agent.AgentError:                                     # it restarts during an update
         st = {}
-    now = release.number(__version__)
-    return {"version": __version__, "url": url, "default_url": release.DEFAULT_URL, "at": last.get("at"),
-            "versions": [v for v in last.get("versions", []) if release.number(v["version"]) > now], "status": st}
+    return {"version": __version__, "url": url, "default_url": release.DEFAULT_URL, "at": at, "versions": found, "status": st, "auto": auto}
 
 
 @api("admin", body=True)
 def update_check(req, d):
+    return {"found": len(updates.check())}
+
+
+@api("admin", body=True)
+def update_schedule(req, d):
+    s = updates.clean(d)
     with connect() as db:
-        url = update_url(db)
-    found = release.available(url)
-    with connect() as db:
-        backups.put(db, "update_check", {"url": url, "at": int(time.time()), "versions": found})
-    return {"found": len(found)}
+        backups.put(db, "update_auto", s)
+        backups.put(db, "update_state", {"last": datetime.now().isoformat(), "error": "", "tried": 0})    # the first check comes at the chosen time
+        db.audit(req.state.user["name"], client_ip(req), "update.schedule", json.dumps(s))
+    return {"ok": True}
 
 
 @api("admin", body=True)
@@ -992,7 +1151,7 @@ def update_settings(req, d):
 def update_install(req, d):
     v = str(d["version"])
     with connect() as db:
-        url = update_url(db)
+        url = updates.url(db)
     data, sig = release.download(url, v)
     agent.call("update", version=v, package=base64.b64encode(data).decode(), signature=base64.b64encode(sig).decode())
     with connect() as db:
@@ -1182,6 +1341,8 @@ async def lifespan(_):
     threading.Thread(target=sampler, daemon=True, name="sampler").start()
     threading.Thread(target=dhcp.poller, daemon=True, name="mikrotik").start()
     threading.Thread(target=backups.scheduler, daemon=True, name="backup").start()
+    threading.Thread(target=remote.scheduler, daemon=True, name="remote-backup").start()
+    threading.Thread(target=updates.scheduler, daemon=True, name="update-check").start()
     threading.Thread(target=qlog.collector, daemon=True, name="queries").start()
     threading.Thread(target=scan.scheduler, daemon=True, name="scan-timer").start()
     yield
@@ -1198,7 +1359,8 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/history", history), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
     R("/backups", backup_list), R("/backups", backup_settings, "POST"), R("/backups/run", backup_run, "POST"), R("/backups/{name}", backup_download),
     R("/backups/{name}/delete", backup_delete, "POST"), R("/backup", backup), R("/backup", restore_backup, "POST"),
-    R("/update", update_view), R("/update", update_settings, "POST"), R("/update/check", update_check, "POST"), R("/update/install", update_install, "POST"),
+    R("/rbackup", rbackup), R("/rbackup/file", rbackup_file), R("/rbackup/{act}", rbackup_do, "POST"),
+    R("/update", update_view), R("/update", update_settings, "POST"), R("/update/check", update_check, "POST"), R("/update/schedule", update_schedule, "POST"), R("/update/install", update_install, "POST"),
     R("/traffic", traffic), R("/querylog", querylog), R("/querylog/detail", querylog_detail), R("/querylog.csv", querylog_csv), R("/collection", collection),
     R("/collection", collection_settings, "POST"), R("/collection/clear", collection_clear, "POST"),
     R("/scan", scan_status), R("/scan", scan_settings, "POST"), R("/scan/run", scan_run, "POST"), R("/scan/stop", scan_stop, "POST"), R("/scan/progress", scan_progress),

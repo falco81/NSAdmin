@@ -434,6 +434,182 @@ def op_dump_zone(a):
     raise AgentError(out.strip() or "cannot read the zone")
 
 
+# --------------------------------------------------- whole backups and restores
+
+WEB_TLS = "/etc/aerie/tls/"
+WEB_FILES = ("/etc/aerie/aerie.toml", "/etc/nginx/conf.d/aerie.conf")
+DNS_EXTRA = ("/etc/rndc.key", "/etc/rndc.conf", "/etc/sysconfig/named")
+BIG = 64 * 2 ** 20
+STAGE = "/run/aerie-restore"
+NO_FOLDER = ("/etc", "/usr", "/boot", "/dev", "/proc", "/sys", "/run", "/root", "/home", "/bin", "/sbin", "/lib", "/lib64", "/tmp", "/var/tmp", "/var/run", "/var/lock", "/var/lib/mysql",
+             "/var/spool", "/var/log", "/opt/aerie", "/lost+found")
+
+
+def backup_kind(p: str) -> str:
+    """dns: configuration, zones and keys of BIND; web: files of this application; empty: never in a backup."""
+    if norm(p, "/") != p or os.path.basename(p).startswith(".aerie-"):
+        return ""
+    if p in WEB_FILES or p.startswith(WEB_TLS) and p.count("/") == 4:
+        return "web"
+    data = [d.rstrip("/") + x for d in {cfg.zone_dir, "/var/named"} for x in ("/data/", "/chroot/")]      # statistics, logs and mounts of bind-chroot
+    if any(p.startswith(x) for x in data):
+        return ""
+    return "dns" if p in DNS_EXTRA or is_conf_path(p) or _inside(p, cfg.zone_dir) else ""
+
+
+def op_backup_files(_):
+    """Every file a whole backup holds. Programs, links and huge files are left out."""
+    paths = {cfg.named_conf, *DNS_EXTRA, *WEB_FILES}
+    for x in cfg.conf_prefixes:
+        d = os.path.dirname(x)
+        paths |= {os.path.join(d, n) for n in os.listdir(d) if os.path.join(d, n).startswith(x)}
+    for top in (*cfg.conf_dirs, cfg.zone_dir, WEB_TLS):
+        for d, dirs, names in os.walk(top):
+            dirs[:] = [n for n in dirs if d.rstrip("/") not in ("/var/named", cfg.zone_dir.rstrip("/")) or n not in ("data", "chroot")]
+            paths |= {os.path.join(d, n) for n in names}
+    out, skipped = [], []
+    for p in sorted(paths):
+        kind = backup_kind(p)
+        try:
+            st = os.stat(p) if kind == "web" else os.lstat(p)
+        except OSError:
+            continue
+        if not kind or not stat.S_ISREG(st.st_mode) or st.st_mode & 0o111:
+            continue
+        if st.st_size > BIG:
+            skipped.append(p)
+            continue
+        try:
+            who = pwd.getpwuid(st.st_uid)[0], grp.getgrgid(st.st_gid)[0]
+        except KeyError:
+            who = "root", cfg.named_group
+        out.append({"path": p, "kind": kind, "size": st.st_size, "mode": st.st_mode & 0o666, "owner": who[0], "group": who[1]})
+    return {"files": out, "skipped": skipped}
+
+
+def op_backup_read(a):
+    p = str(a["path"])
+    kind = backup_kind(p)
+    if not kind or os.path.islink(p) and kind != "web":
+        raise AgentError("this file does not belong to a backup")
+    with open(p, "rb") as f:
+        f.seek(int(a.get("pos", 0)))
+        return {"data": base64.b64encode(f.read(4 << 20)).decode()}
+
+
+def op_restore_put(a):
+    """Collects the files of a restore in memory-backed /run; nothing is used before op_restore_apply."""
+    with LOCK:
+        if a.get("first"):
+            subprocess.run(["rm", "-rf", STAGE], check=True)
+            os.mkdir(STAGE, 0o700)
+        p = str(a["path"])
+        if not backup_kind(p):
+            raise AgentError("this file does not belong to a backup")
+        with open(os.path.join(STAGE, sha(p.encode())), "ab") as f:
+            f.write(base64.b64decode(a["data"]))
+    return {"ok": True}
+
+
+def op_restore_apply(a):
+    """Replaces files as one step: BIND stops, files are written and checked, BIND starts. When anything fails, the old files come back."""
+    with file_lock():
+        todo, before, listed = [], {}, {str(f["path"]) for f in a["files"]}
+        for f in a["files"]:
+            p = str(f["path"])
+            kind = backup_kind(p)
+            if not kind or p in WEB_FILES:
+                raise AgentError("this file does not belong to a backup")
+            with open(os.path.join(STAGE, sha(p.encode())), "rb") as s:
+                data = s.read()
+            if sha(data) != f["sha"]:
+                raise AgentError("the package is damaged")
+            if kind == "web" and os.path.islink(p):              # managed by another program, for example an ACME client
+                continue
+            if os.path.islink(p) or os.path.exists(p) and (not os.path.isfile(p) or os.stat(p).st_mode & 0o111):
+                raise AgentError(f"{p}: not a data file")
+            cur = open(p, "rb").read() if os.path.exists(p) else None
+            if cur != data:
+                todo.append((p, kind, data, f))
+                before[p] = (cur, os.stat(p) if cur is not None else None)
+        subprocess.run(["rm", "-rf", STAGE], check=False)
+        if not todo:
+            return {"changed": []}
+        dns, web = any(k == "dns" for _, k, _, _ in todo), any(k == "web" for _, k, _, _ in todo)
+        was = run(["systemctl", "is-active", cfg.service])[0] == 0
+        ids = lambda f, n, d: f(n if n in ("root", cfg.named_user, cfg.named_group) else d)[2]
+        gone = {}
+
+        def put_back():
+            for p, (cur, st) in before.items():
+                if cur is None:
+                    if os.path.exists(p):
+                        os.unlink(p)
+                else:
+                    write_atomic(p, cur)
+                    os.chown(p, st.st_uid, st.st_gid)
+                    os.chmod(p, st.st_mode & 0o7777)
+            for p, b in gone.items():
+                write_atomic(p, b)
+
+        try:
+            if dns and was:
+                run(["systemctl", "stop", cfg.service], timeout=90)
+            for p, kind, data, f in todo:
+                if not os.path.isdir(os.path.dirname(p)):
+                    os.makedirs(os.path.dirname(p), 0o770)
+                    os.chown(os.path.dirname(p), 0, grp.getgrnam(cfg.named_group).gr_gid)
+                write_atomic(p, data)
+                os.chown(p, 0 if kind == "web" else ids(pwd.getpwnam, f.get("owner"), "root"), 0 if kind == "web" else ids(grp.getgrnam, f.get("group"), cfg.named_group))
+                os.chmod(p, int(f.get("mode", 0o640)) & 0o666)
+                if kind == "dns" and os.path.isfile(p + ".jnl") and p + ".jnl" not in listed:     # a journal of the replaced zone does not fit any more
+                    gone[p + ".jnl"] = open(p + ".jnl", "rb").read()
+                    os.unlink(p + ".jnl")
+            run(["restorecon", *[p for p, *_ in todo]])
+            if dns:
+                ok, lines = checkconf()
+                if not ok:
+                    raise AgentError("validation failed, nothing was changed\n" + "\n".join(l for l in lines if "deprecated" not in l))
+                if was:
+                    rc, out = run(["systemctl", "start", cfg.service], timeout=90)
+                    if rc:
+                        raise AgentError("BIND did not start with the files of the backup, the old ones are back: " + out.strip())
+            if web:
+                rc, out = run(["nginx", "-t"])
+                if rc:
+                    raise AgentError("nginx refused the certificate of the backup, the old one is back: " + out.strip())
+                run(["systemctl", "reload", "nginx"])
+        except BaseException:
+            try:
+                put_back()
+            finally:
+                if dns and was:
+                    run(["systemctl", "restart", cfg.service], timeout=90)
+            raise
+        return {"changed": [p for p, *_ in todo]}
+
+
+def op_folder(a):
+    """A folder for backups on this server. An existing one is never given to anybody else, only a new one belongs to the web application."""
+    p = str(a["path"])
+    if not p.startswith("/") or os.path.normpath(p) != p or p.count("/") < 2 or any(p == x or p.startswith(x + "/") for x in (*NO_FOLDER, cfg.zone_dir.rstrip("/"))):
+        raise AgentError("backups cannot be stored in this folder, choose another one, for example /var/backups/aerie")
+    if os.path.realpath(p) != p:
+        raise AgentError("the folder must not lead through a symbolic link")
+    if os.path.isdir(p):
+        return {"made": False}
+    up = p
+    while not os.path.isdir(up := os.path.dirname(up)):
+        pass
+    if os.stat(up).st_uid not in (0, pwd.getpwnam(cfg.web_user).pw_uid) or os.stat(up).st_mode & 0o022:
+        raise AgentError("the folder above does not belong to root, create this one by hand")
+    os.makedirs(p, 0o755)
+    u = pwd.getpwnam(cfg.web_user)
+    os.chown(p, u.pw_uid, u.pw_gid)
+    os.chmod(p, 0o700)
+    return {"made": True}
+
+
 def op_update(a):
     """Starts the installation of a signed package. The signature is verified here, whatever the web application says."""
     with LOCK:

@@ -59,6 +59,7 @@ newest mariadb mariadb-server
 newest nginx nginx
 PKGS="python3.14 python3.14-pip mariadb-server nginx openssl openssh-clients hwdata"
 rpm -q $PKGS >/dev/null 2>&1 || dnf -y install $PKGS
+rpm -q samba-client >/dev/null 2>&1 || dnf -y install samba-client || echo "samba-client could not be installed, backups to SMB shares will not work until it is"
 
 say "2/7 Database"
 if [ "$FRESH_DB" = 1 ]; then

@@ -17,6 +17,7 @@ jobs:
       - run: python -m compileall -q aerie
       - run: python tests/test_core.py
       - run: python tests/test_backup.py
+      - run: python tests/test_remote.py
       - run: python tests/test_release.py
       - run: python tools/check_i18n.py
       - name: Signed release matches the source and no private key is in the repository

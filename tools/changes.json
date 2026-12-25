@@ -1,4 +1,18 @@
 {
+  "1.8.0": {
+    "en": [
+      "Whole backups: database, settings, keys, BIND configuration and all zones in one file locked with a password (Settings, Backup)",
+      "Backups are sent on a schedule to a folder on this server, a mounted share, SFTP, SCP, SMB, FTPS or FTP, to more places at once, with their own retention",
+      "A backup can be tested without restoring it, by hand or regularly, and restored from the web or with the command aerie restore on an empty server",
+      "New versions can be looked for regularly; nothing is installed by itself, a number appears next to Settings"
+    ],
+    "cs": [
+      "Zálohy celé aplikace: databáze, nastavení, klíče, konfigurace BINDu a všechny zóny v jednom souboru zamčeném heslem (Nastavení, Záloha)",
+      "Zálohy se podle plánu posílají do složky na tomto serveru, na připojené sdílení, SFTP, SCP, SMB, FTPS nebo FTP, i na víc míst najednou, a staré se samy mažou",
+      "Zálohu jde vyzkoušet bez obnovení, ručně i pravidelně, a obnovit z webu nebo příkazem aerie restore na prázdném serveru",
+      "Nové verze se mohou hledat pravidelně; nic se neinstaluje samo, u Nastavení se jen objeví číslo"
+    ]
+  },
   "1.7.1": {
     "en": [
       "Fixed: Addresses opened from the menu stayed on Loading."

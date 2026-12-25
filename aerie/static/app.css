@@ -272,3 +272,27 @@ button.bl{cursor:pointer}button.bl:hover{background:var(--sunk)}.bl>.num{text-al
 @media(max-width:860px){.head>.pickers{justify-content:flex-start;flex:1 1 100%}.goto{flex:1 1 100%}}
 .net.six .t{min-width:0}
 .page,.page>.stack{grid-template-columns:minmax(0,1fr)}
+
+/* whole backups */
+.switch{appearance:none;width:2.6rem;height:1.45rem;padding:0;border:1.5px solid var(--ink3);border-radius:1rem;background:var(--sunk);position:relative;cursor:pointer;flex:none}
+.switch i{position:absolute;top:50%;left:.18rem;width:.95rem;height:.95rem;border-radius:50%;background:var(--ink3);transform:translateY(-50%);transition:left .15s}
+.switch[aria-checked=true]{background:var(--accent);border-color:var(--accent)}.switch[aria-checked=true] i{left:1.35rem;background:var(--on-accent)}
+.hero{border-left:4px solid var(--warn);overflow:hidden}.hero.good{border-left-color:var(--good)}.hero.bad{border-left-color:var(--bad);color:inherit}.hero.good,.hero.warn{color:inherit}
+.hero-in{display:flex;gap:1.1rem;padding:1.2rem}.hero-ic{display:grid;place-content:center;width:2.9rem;height:2.9rem;border-radius:10px;font-size:1.25rem;flex:none;background:var(--warn-wash);color:var(--warn)}
+.hero.good .hero-ic{background:var(--good-wash);color:var(--good)}.hero.bad .hero-ic{background:var(--bad-wash);color:var(--bad)}
+.facts2{display:flex;flex-wrap:wrap;gap:.6rem 2rem;margin:.2rem 0 .5rem}.facts2 dt{font-size:.85rem;color:var(--ink3)}.facts2 dd{font-variant-numeric:tabular-nums}
+.going{padding:0 1.2rem 1rem;display:grid;gap:.4rem}.going-bar{height:.4rem;border-radius:1rem;background:var(--sunk);overflow:hidden}.going-bar i{display:block;height:100%;background:var(--accent);transition:width .5s}
+.targets{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:1rem}
+.target{display:grid;gap:.6rem;align-content:start;grid-template-rows:auto auto auto 1fr auto;padding:1rem;border:1px solid var(--line);border-radius:10px;background:var(--raised);min-width:0}.target.off{background:none}.target.off>*:not(:first-child):not(.target-acts),.target.off>:first-child>:not(.switch){opacity:.6}
+.target-ic{display:grid;place-content:center;width:2.2rem;height:2.2rem;border-radius:8px;background:var(--sunk);color:var(--accent-ink)}
+.tried{display:block}.tried summary{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;cursor:pointer;list-style:none}.tried summary::-webkit-details-marker{display:none}.tried ul{padding:.7rem 0 .2rem 1.8rem}
+.kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:.8rem}.kinds button{display:grid;gap:.35rem;align-content:start;text-align:left;padding:1rem;border:1px solid var(--line);border-radius:10px;background:var(--raised);cursor:pointer}.kinds button:hover{border-color:var(--accent)}.kinds .ico{font-size:1.25rem;color:var(--accent-ink)}
+.fs{border:0;border-top:1px solid var(--line);margin:0;padding:1rem 0 0;display:grid;gap:.8rem;min-width:0}.fs legend{float:left;width:100%;padding:0;font:650 1.02rem/1.3 var(--display)}
+.copyable{display:flex;gap:.4rem;align-items:start;padding:.6rem .7rem;border-radius:8px;background:var(--sunk);min-width:0}.copyable pre{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.pickrow{width:100%;text-align:left;background:none;border-width:0 0 1px;cursor:pointer;align-items:center}.pickrow:last-child{border-bottom:0}.pickrow:hover{background:var(--raised)}
+.bigpass{font-size:1.25rem;padding:1rem;text-align:center;border-radius:8px;background:var(--sunk);overflow-wrap:anywhere;user-select:all}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}.tiles div{display:grid;padding:.7rem .85rem;border-radius:8px;background:var(--sunk);overflow-wrap:anywhere}
+.md ul{list-style:disc;padding-left:1.2rem}.md h3{margin-top:.8rem}
+.tag.good{color:var(--good)}.tag.bad{color:var(--bad)}
+.dotnew{margin-left:auto;padding:.1rem .45rem;border-radius:1rem;background:var(--accent);color:var(--on-accent);font-size:.75rem;font-weight:700}
+@media(max-width:640px){.hero-in{flex-direction:column;gap:.8rem}}

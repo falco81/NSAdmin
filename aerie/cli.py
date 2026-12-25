@@ -18,12 +18,24 @@ def main() -> int:
     u.add_argument("--random", action="store_true", help="generate the password and print it")
     s.add_parser("sync", help="load files into the database")
     s.add_parser("status", help="show differences between files and the database")
+    r = s.add_parser("restore", help="put back a whole backup, also on a newly installed server")
+    r.add_argument("file", help="aerie-*.tar.gz.enc")
+    r.add_argument("--only", choices=["app", "dns", "web"], action="append", help="app: users, settings and history; dns: BIND configuration and zones; web: certificate of the web (default: all)")
+    r.add_argument("--password-file", default="", help="read the password from a file instead of asking")
+    r.add_argument("--yes", action="store_true", help="do not ask for a confirmation")
     a = p.parse_args()
     from . import agent, core, store
     from .web import hash_pw
     if a.cmd == "init":
         store.init_schema()
         return 0
+    if a.cmd == "restore":
+        from . import remote, targets
+        try:
+            return remote.restore_cli(a.file, a.only or list(remote.PARTS), a.yes, getpass.getpass, a.password_file)
+        except (remote.RemoteError, targets.TargetError, agent.AgentError, OSError) as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
     with store.connect() as db:
         if a.cmd == "passwd":
             if a.random:

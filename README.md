@@ -20,7 +20,7 @@ NSAdmin is the name of the repository. The application, its services and its fol
 - **Statistics and query log** through dnstap: who asks, for what, how often and how fast.
 - **MikroTik, read only.** DHCP leases, ARP, IPv6 neighbours, VLAN names and static DNS shown next to DNS data.
 - **Network scan** finds devices that use an address nobody wrote down.
-- **History and backups.** Every published change can be restored. Scheduled backups with retention.
+- **History and backups.** Every published change can be restored. Scheduled locked backups of everything to SFTP, SCP, SMB, FTPS, FTP or a folder, with retention, tests and restore on an empty server.
 - **English and Czech**, dark and light theme, usable on a phone.
 
 | | |
@@ -72,6 +72,8 @@ sudo firewall-cmd --reload
 ## Upgrade
 
 An administrator opens Settings, tab Updates, and clicks Check for updates. Newer versions are listed with their changes and a button to install them. The web is unavailable for a few seconds, BIND and nginx keep running, and files edited by hand stay as they are. If the new version does not start, the previous one comes back.
+
+A regular check, daily or weekly, can be turned on there. It only looks for new versions and shows their number next to Settings, it never installs anything.
 
 The application downloads the list of versions and packages from the folder `release` of this repository. If the releases move elsewhere, change the update address on the same page. It is the address of the folder that contains `index.json`.
 
@@ -150,7 +152,22 @@ Settings, tab Scan. The server pings its own networks, tries a few common TCP po
 
 ### Backups
 
-By default every day at 2:30, keeping 7 daily, 4 weekly and 6 monthly copies in `/var/lib/aerie/backups`. The archive holds zone files and the BIND configuration **including keys**, not users, history or the MikroTik connection. Copy it to another device too.
+**Whole application and DNS** (Settings, Backup) makes one file with everything: the database with users, settings and history, the key that opens stored passwords, the certificate of the web, the BIND configuration and all zone files. The file is always locked with the password of backups (AES-256, PBKDF2). Without that password nobody can open it, so keep it in a password manager.
+
+- **Targets:** a folder on this server, a mounted network share, SFTP, SCP, SMB, FTPS, FTP. A backup goes to all targets that are turned on, and each keeps its own number of copies. SFTP and SCP check the host key of the server, FTPS its certificate.
+- **Schedule:** daily or weekly. A failed backup is repeated every hour, at most three times.
+- **Test:** the newest backup is read back, opened and checked without changing anything, by hand, once a week or after every backup.
+- **Restore:** from a target or from a file. The current state is saved first to `/var/lib/aerie/before-restore`, the last three copies are kept. If BIND refuses the restored files, the current ones come back.
+
+An empty server is restored from the command line after `install.sh`. Every backup carries `RESTORE.md` with the exact steps, also for a restore without Aerie:
+
+```bash
+sudo aerie restore aerie-SERVER-DATE.tar.gz.enc
+```
+
+A new folder on this server is created for the account `aerie`. An existing one stays as it is, so give the account the right to write there. Home folders, system folders and folders of DNS cannot be used.
+
+**DNS files on this server** are quick unlocked copies of zones and BIND configuration in `/var/lib/aerie/backups`, by default every day at 2:30, keeping 7 daily, 4 weekly and 6 monthly ones. They contain keys, but not users, history or the MikroTik connection.
 
 ### Your own certificate
 
@@ -193,6 +210,7 @@ python3.14 -m venv .venv
 .venv/bin/pip install --require-hashes -r deploy/requirements.txt
 .venv/bin/python tests/test_core.py
 .venv/bin/python tests/test_backup.py
+.venv/bin/python tests/test_remote.py
 .venv/bin/python tests/test_release.py
 .venv/bin/python tools/check_i18n.py
 ```
