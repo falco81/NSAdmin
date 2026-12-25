@@ -1342,5 +1342,8 @@ export const CS = {
   "first free": "první volná",
   "next empty section": "další prázdný úsek",
   "{x} is in the plan": "{x} je v plánu",
+  "The name of the server is not in DNS": "Jméno serveru není v DNS",
+  "The server is not reachable from here, check the network and firewall": "Server odsud není dostupný, zkontrolujte síť a firewall",
+  "The server refuses connections on this port": "Server na tomto portu odmítá spojení",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

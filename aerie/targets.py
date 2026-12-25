@@ -16,6 +16,8 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 
+import dns.message
+import dns.query
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -23,6 +25,7 @@ from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from . import agent, dhcp
+from .config import cfg
 from .routeros import RouterError
 
 KINDS = ("local", "folder", "ftp", "ftps", "sftp", "scp", "smb")
@@ -49,6 +52,27 @@ def secret(t: dict, k: str) -> str:
 def need(tool: str) -> None:
     if not shutil.which(tool):
         raise TargetError(f"a program is missing on this server: {tool} (dnf install {'samba-client' if tool == 'smbclient' else 'openssh-clients'})")
+
+
+def locate(host: str) -> str:
+    """The address of a server whose name the system does not know, asked from the DNS server managed here; empty when the system knows it.
+
+    A DNS server often uses another resolver for itself, so names from its own zones are unknown to ssh, smbclient and Python."""
+    try:
+        socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        return ""
+    except OSError:
+        pass
+    for kind in ("A", "AAAA"):
+        try:
+            r = dns.query.udp_with_fallback(dns.message.make_query(host, kind), cfg.query_server, 4, cfg.query_port)[0]
+        except Exception:                                        # noqa: BLE001
+            continue
+        for rs in r.answer:
+            for x in rs:
+                if hasattr(x, "address"):
+                    return x.address
+    raise TargetError(f"the name of the server is not in DNS: {host}")
 
 
 # ---------------------------------------------------------- what was typed in
@@ -154,11 +178,19 @@ def fingerprints(lines: str) -> list[str]:
     return [x.strip() for x in p.stdout.splitlines() if x.strip()]
 
 
+def key_name(t: dict) -> str:
+    """How known_hosts calls a server."""
+    return t["host"] if t["port"] == 22 else f"[{t['host']}]:{t['port']}"
+
+
 def keyscan(t: dict) -> str:
     safe(t)
     need("ssh-keyscan")
-    p = subprocess.run(["ssh-keyscan", "-T", "10", "-p", str(t["port"]), t["host"]], capture_output=True, text=True, timeout=40)
+    ip = locate(t["host"])
+    p = subprocess.run(["ssh-keyscan", "-T", "10", "-p", str(t["port"]), ip or t["host"]], capture_output=True, text=True, timeout=40)
     lines = [x for x in p.stdout.splitlines() if x.strip() and not x.startswith("#")]
+    if ip:                                                       # the key belongs to the name, not to its present address
+        lines = [f"{key_name(t)} {x.split(None, 1)[1]}" for x in lines]
     if not lines:
         raise TargetError("the server did not show its host key, check the address, port and firewall")
     return "\n".join(sorted(lines)) + "\n"
@@ -307,11 +339,13 @@ class Explicit(_Reuse, ftplib.FTP_TLS):
 
 
 class Implicit(_Reuse, ftplib.FTP_TLS):
+    name = ""                                                    # what the certificate is checked against
+
     def connect(self, host="", port=0, timeout=-999, source_address=None):
-        self.host, self.port = host, port
+        self.host, self.port = self.name or host, port
         s = socket.create_connection((host, port), self.timeout)
         self.af = s.family
-        self.sock = self.context.wrap_socket(s, server_hostname=host)
+        self.sock = self.context.wrap_socket(s, server_hostname=self.host)
         self.file = self.sock.makefile("r", encoding=self.encoding)
         self.welcome = self.getresp()
         return self.welcome
@@ -335,9 +369,12 @@ class Ftp:
 
     def open(self):
         t = self.t
+        host = locate(t["host"]) or t["host"]
         if t["kind"] == "ftps":
             self.ftp = (Implicit if t.get("implicit") else Explicit)(context=self._context(), timeout=TIMEOUT)
-            self.ftp.connect(t["host"], t["port"])
+            self.ftp.name = t["host"]
+            self.ftp.connect(host, t["port"])
+            self.ftp.host = t["host"]
             if not t.get("implicit"):
                 self.ftp.auth()
             der = self.ftp.sock.getpeercert(True)
@@ -346,7 +383,7 @@ class Ftp:
                 raise TargetError("the server shows a different certificate than the pinned one")
         else:
             self.ftp = ftplib.FTP(timeout=TIMEOUT)
-            self.ftp.connect(t["host"], t["port"])
+            self.ftp.connect(host, t["port"])
         self.ftp.login(t.get("user") or "anonymous", secret(t, "password"))
         if t["kind"] == "ftps":
             self.ftp.prot_p()
@@ -432,6 +469,8 @@ class Ssh:
              "IdentityFile": write_secret(d + "/id", key.rstrip("\n") + "\n") if key else "/dev/null"}
         if key and t.get("ssh_cert"):
             o["CertificateFile"] = write_secret(d + "/id-cert.pub", t["ssh_cert"] + "\n")
+        if ip := locate(t["host"]):
+            o |= {"HostName": ip, "HostKeyAlias": key_name(t)}
         self.opts = ["-F", "/dev/null"] + [x for k, v in o.items() for x in ("-o", f"{k}={v}")]
         user = t.get("user") or "root"
         self.dest = f"{user}@{t['host']}"
@@ -505,6 +544,8 @@ class Smb:
         self.d = tempfile.mkdtemp(prefix="aerie-smb-", dir=workdir())
         auth = write_secret(self.d + "/auth", f"username = {t.get('user') or 'guest'}\npassword = {secret(t, 'password')}\n" + (f"domain = {t['domain']}\n" if t.get("domain") else ""))
         self.args = ["smbclient", f"//{t['host']}/{t['share']}", "-A", auth, "-p", str(t["port"]), "-t", str(TIMEOUT), "--option=client min protocol=SMB2"]
+        if ip := locate(t["host"]):
+            self.args += ["-I", ip]
         if t.get("encrypt"):
             self.args.append("--client-protection=encrypt")
         parts = [p for p in re.split(r"[\\/]", t["path"]) if p]
@@ -526,6 +567,12 @@ class Smb:
                 raise TargetError(f"the server refused the account: {m}")
             if "BAD_NETWORK_NAME" in m:
                 raise TargetError("there is no such share on the server")
+            if "CONNECTION_REFUSED" in m:
+                raise TargetError("the server refuses connections on this port")
+            if "HOST_UNREACHABLE" in m or "NETWORK_UNREACHABLE" in m:
+                raise TargetError("the server is not reachable from here, check the network and firewall")
+            if "IO_TIMEOUT" in m:
+                raise TargetError("the server did not answer in time")
             raise TargetError(f"the transfer failed: {m}")
         return p.stdout
 
@@ -561,6 +608,10 @@ def reason(e: Exception) -> str:
         return f"the certificate of the server is not trusted: {e.verify_message}"
     if isinstance(e, (TimeoutError, subprocess.TimeoutExpired)):
         return "the server did not answer in time"
+    if isinstance(e, ConnectionRefusedError):
+        return "the server refuses connections on this port"
+    if isinstance(e, OSError) and e.errno in (101, 113):         # ENETUNREACH, EHOSTUNREACH
+        return "the server is not reachable from here, check the network and firewall"
     if isinstance(e, EOFError):
         return "the server closed the connection"
     if isinstance(e, ftplib.error_perm) and str(e).startswith("530"):

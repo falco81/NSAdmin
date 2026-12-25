@@ -1,4 +1,14 @@
 {
+  "1.9.5": {
+    "en": [
+      "Backups: a storage server can be entered by a name from the zones managed here even when this server uses another DNS for itself (SMB, SFTP, SCP, FTP and FTPS)",
+      "Backups: clear messages when a name is not in DNS, a port is closed or a server is not reachable, instead of codes such as NT_STATUS_UNSUCCESSFUL"
+    ],
+    "cs": [
+      "Zálohy: úložiště jde zadat jménem ze zón spravovaných tady, i když tento server sám používá jiný DNS (SMB, SFTP, SCP, FTP a FTPS)",
+      "Zálohy: srozumitelné hlášky, když jméno není v DNS, port je zavřený nebo server není dostupný, místo kódů jako NT_STATUS_UNSUCCESSFUL"
+    ]
+  },
   "1.9.4": {
     "en": [
       "IP plan: Add an address, the same for IPv4 and IPv6. Only the end of the address is typed and it is seen at once whether it is free, in use, reserved for the network or in a DHCP range",
