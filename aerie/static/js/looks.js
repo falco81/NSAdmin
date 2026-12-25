@@ -56,8 +56,8 @@ export function Sheet({ x, blocks = x.d.blocks, cells, short }) {
     for (let i = 0; i < l.length; i++) {
       let j = i; while (x.d.v === 6 && j < l.length && l[j][0].st === "free" && !l[j][0].edge && l[j][1] > 2 && l[j][0].ip !== x.d.at) j++;
       const id = l[i][0].ip;
-      if (j - i >= 6 && !open[id]) { gap(id, html`<span class="mono">${id} ${t("to")} ${l[j - 1][0].ip}</span><span>${t("{n} free addresses", { n: j - i })}</span>`, html`<${Btn} kind="quiet" cls="s" onClick=${() => so({ ...open, [id]: true })}>${t("Show")}</${Btn}>`); i = j - 1; }
-      else row(l[i][0], b, l[i][1]);
+      if (j - i >= 6 && !open[id]) { gap("free " + id, html`<span class="mono">${id} ${t("to")} ${l[j - 1][0].ip}</span><span>${t("{n} free addresses", { n: j - i })}</span>`, html`<${Btn} kind="quiet" cls="s" onClick=${e => { e.stopPropagation(); so({ ...open, [id]: true }); }}>${t("Show")}</${Btn}>`); i = j - 1; }
+      else { const e = open[id] ? j : i + 1; for (let k = i; k < e; k++) row(l[k][0], b, l[k][1]); i = e - 1; }
     }
   }
   return html`<div class="tw sheet"><table><thead><tr>${cols.map(c => html`<th scope="col">${c}</th>`)}</tr></thead><tbody>${out}</tbody></table>${!out.length && html`<${Empty}>${t("Nothing matches.")}</${Empty}>`}</div>`;

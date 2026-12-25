@@ -1,4 +1,12 @@
 {
+  "1.9.2": {
+    "en": [
+      "Fixed: Show in the coloured sheet reveals all folded free IPv6 addresses in the sheet at once and does not open the panel of an address; the panel opens only after an address is chosen"
+    ],
+    "cs": [
+      "Oprava: Zobrazit v barevném sešitu rozbalí všechny sbalené volné adresy IPv6 přímo v tabulce a neotevře panel adresy; ten se otevře až po výběru konkrétní adresy"
+    ]
+  },
   "1.9.1": {
     "en": [
       "IP plan opens directly in the chosen look, networks are switched like sheets of a spreadsheet; the list of networks has its own tab",
