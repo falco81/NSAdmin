@@ -620,6 +620,19 @@ def verify(step, tid: str = "", name: str = "", by: str = "", ip: str = "") -> d
     return r
 
 
+def verify_sent(r: dict, by: str = "", ip: str = "") -> dict:
+    """The test of a backup that was just sent, when the settings ask for it. Once a week concerns only the schedule."""
+    with connect() as db:
+        s, l, tried = get(db, "rbackup", DEFAULT), load_targets(db), get(db, "rbackup_verified", {"l": []})["l"]
+    week = any(v["ok"] and not v.get("by") and time.time() - v["at"] < 6.5 * 86400 for v in tried)
+    got = {x["id"] for x in r["targets"] if x["ok"]}
+    t = next((t for t in l if t["id"] in got), None)
+    if t and (s["verify"] == "after" or s["verify"] == "weekly" and not by and not week):
+        JOB.update(kind="verify", of=len(STEPS["verify"]))
+        r["verified"] = verify(lambda k, what="", *_: JOB.update(step=k, n=STEPS["verify"].index(k), what=what), t["id"], r["name"], by, ip)
+    return r
+
+
 def inspect(step, tid: str = "", name: str = "", upload: str = "", pw: str = "") -> dict:
     sid = secrets.token_hex(8) if tid else upload
     try:
@@ -898,7 +911,6 @@ def tick(now: datetime | None = None) -> bool:
     now = now or datetime.now()
     with connect() as db:
         s, st, l = get(db, "rbackup", DEFAULT), get(db, "rbackup_state", STATUS), load_targets(db)
-        tried = get(db, "rbackup_verified", {"l": []})["l"]
     if not s["enabled"] or not s["password"] or not any(t["enabled"] for t in l) or JOB["running"]:
         return False
     if st["last"] >= due(s, now).isoformat() or st["fails"] and time.time() - st["tried"] < 3600:
@@ -909,11 +921,7 @@ def tick(now: datetime | None = None) -> bool:
         fails = 0 if r["ok"] else st["fails"] + 1
         with connect() as db:
             put(db, "rbackup_state", {"last": now.isoformat() if r["ok"] or fails > 3 else st["last"], "error": r["error"], "tried": time.time(), "fails": 0 if fails > 3 else fails})
-        week = any(v["ok"] and not v.get("by") and time.time() - v["at"] < 6.5 * 86400 for v in tried)
-        if r["ok"] and (s["verify"] == "after" or s["verify"] == "weekly" and not week):
-            JOB.update(kind="verify", of=3)
-            verify(lambda k, what="", *_: JOB.update(step=k, n=STEPS["verify"].index(k), what=what))
-        return r
+        return verify_sent(r)
     start("backup", work)
     return True
 

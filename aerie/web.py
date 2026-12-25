@@ -1159,7 +1159,7 @@ RB = {
     "guide": lambda d, by, ip: remote.guide(),
     "list": lambda d, by, ip: {"items": remote.listing(rb_stored(d))},
     "upload": lambda d, by, ip: remote.upload(d),
-    "run": lambda d, by, ip: remote.start("backup", lambda step: remote.run(step, by, ip)),
+    "run": lambda d, by, ip: remote.start("backup", lambda step: remote.verify_sent(remote.run(step, by, ip), by, ip)),
     "verify": lambda d, by, ip: remote.start("verify", lambda step: remote.verify(step, str(d.get("id") or ""), str(d.get("name") or ""), by, ip)),
     "download": lambda d, by, ip: remote.start("fetch" if d.get("id") else "download", lambda step: remote.offer(step, str(d.get("id") or ""), str(d.get("name") or ""))),
     "inspect": lambda d, by, ip: remote.start("inspect", lambda step: remote.inspect(step, str(d.get("id") or ""), str(d.get("name") or ""), str(d.get("upload") or ""), str(d.get("password") or ""))),

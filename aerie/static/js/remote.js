@@ -38,7 +38,7 @@ export function Remote() {
   };
   const task = async (act, d) => follow(await rb(act, d));
   useEffect(() => { if (s.data?.job.running && !job) follow(s.data.job).catch(fail); }, [s.data]);
-  const now = async () => { try { const r = await task("run"); r.ok ? toast(t("The backup is in all targets")) : fail(t("The backup did not reach all targets")); } catch (e) { fail(e); } };
+  const now = async () => { try { const r = await task("run"), v = r.verified; !r.ok ? fail(t("The backup did not reach all targets")) : v && !v.ok ? fail(t("The backup cannot be restored: {e}", { e: te(v.error) })) : toast(v ? t("The backup is in all targets and can be restored") : t("The backup is in all targets")); } catch (e) { fail(e); } };
   const tryIt = async (id, name) => { sl(null); try { const r = await task("verify", { id, name }); r.ok ? toast(t("The backup can be restored")) : fail(t("The backup cannot be restored: {e}", { e: te(r.error) })); } catch (e) { fail(e); } };
   const take = async (id, name) => { sl(null); try { const r = await task("download", { id, name }); download("/api/rbackup/file?id=" + r.id); } catch (e) { fail(e); } };
   const open = async (src, password = "") => { sl(null); try { sl({ k: "restore", i: await task("inspect", { ...src, password }), src }); } catch (e) { if (e.message === t("The password does not open this backup, or the file is damaged")) sl({ k: "password", src, error: password ? e.message : "" }); else fail(e); } };

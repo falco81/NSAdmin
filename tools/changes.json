@@ -1,4 +1,14 @@
 {
+  "1.9.6": {
+    "en": [
+      "Backups: with the test set to after every backup, a backup started by the button is tested too, not only a scheduled one",
+      "Backups: the test after a backup also runs when only some of the targets received it"
+    ],
+    "cs": [
+      "Zálohy: když je test nastavený po každé záloze, otestuje se i záloha spuštěná tlačítkem, nejen plánovaná",
+      "Zálohy: test po záloze proběhne i tehdy, když ji dostaly jen některé cíle"
+    ]
+  },
   "1.9.5": {
     "en": [
       "Backups: a storage server can be entered by a name from the zones managed here even when this server uses another DNS for itself (SMB, SFTP, SCP, FTP and FTPS)",
