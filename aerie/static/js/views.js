@@ -1,3 +1,4 @@
+import { LookSettings } from "./looks.js";
 import { Remote } from "./remote.js";
 import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, Area, Sel, Check, Seg, Tabs, Layer, Empty, Note, Code, State, Diff, Load, useApi, toast, fail, confirm, copy, download, pickFile } from "./ui.js";
 import { t, tn, lang, dt, ago, nf } from "./i18n.js";
@@ -256,7 +257,7 @@ export function History({ path, open }) {
 
 // -------------------------------------------------------------------- account
 export function Admin({ q }) {
-  const tab = q.tab || "account"; return html`<div class="head"><div><h1>${t("Settings")}</h1></div></div><${Tabs} v=${tab} set=${k => go("/settings?tab=" + k, true)} tabs=${[["account", t("My account")], can("admin") && ["users", t("Users")], can("admin") && ["mikrotik", "MikroTik"], can("admin") && ["scan", t("Scan")], can("admin") && ["backup", t("Backup")], can("admin") && ["update", html`${t("Updates")}${S.me.update ? html` <span class="dotnew">1</span>` : null}`], can("admin") && ["audit", t("Activity")]]}/>${tab === "users" || tab === "audit" ? html`<${Users} audit=${tab === "audit"}/>` : tab === "mikrotik" ? html`<${Mikrotik}/>` : tab === "scan" ? html`<${ScanSettings}/>` : tab === "backup" ? html`<${Backup}/>` : tab === "update" ? html`<${Update}/>` : html`<${Account}/>`}`;
+  const tab = q.tab || "account"; return html`<div class="head"><div><h1>${t("Settings")}</h1></div></div><${Tabs} v=${tab} set=${k => go("/settings?tab=" + k, true)} tabs=${[["account", t("My account")], ["ipam", t("IP plan")], can("admin") && ["users", t("Users")], can("admin") && ["mikrotik", "MikroTik"], can("admin") && ["scan", t("Scan")], can("admin") && ["backup", t("Backup")], can("admin") && ["update", html`${t("Updates")}${S.me.update ? html` <span class="dotnew">1</span>` : null}`], can("admin") && ["audit", t("Activity")]]}/>${tab === "users" || tab === "audit" ? html`<${Users} audit=${tab === "audit"}/>` : tab === "mikrotik" ? html`<${Mikrotik}/>` : tab === "scan" ? html`<${ScanSettings}/>` : tab === "backup" ? html`<${Backup}/>` : tab === "ipam" ? html`<${LookSettings}/>` : tab === "update" ? html`<${Update}/>` : html`<${Account}/>`}`;
 }
 function Account() {
   const [o, so] = useState(""), [p, sp] = useState(""), [p2, s2] = useState(""); const go1 = async e => { e.preventDefault(); try { await api("/me", { old: o, password: p }); toast(t("Password changed. Other sessions were signed out.")); so(""); sp(""); s2(""); } catch (x) { fail(x); } };

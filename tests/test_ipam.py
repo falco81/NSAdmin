@@ -1,0 +1,120 @@
+"""The IP plan: merging of sources, division into blocks, free space and input checks. No database is needed."""
+import ipaddress, os, sys
+from datetime import datetime
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from aerie import ipam
+from aerie.ipam import COLORS, IpamError
+
+
+class Db:
+    """Keeps the three tables of the plan and a few records and zones."""
+    def __init__(self):
+        self.nets, self.ips, self.vl, self.rec, self.rev = {}, {}, {}, [], []
+
+    def q(self, sql, *a):
+        if "FROM records" in sql: return self.rec
+        if "FROM zones" in sql: return [{"id": i, "name": n} for i, n in enumerate(self.rev, 1)]
+        if "FROM ipam_nets" in sql: return [r for r in self.nets.values() if not a or r["net"] == a[0]]
+        if "FROM ipam_ips" in sql: return list(self.ips.values())
+        if "FROM ipam_vlans" in sql: return [r for r in self.vl.values() if not a or r["vid"] == a[0]]
+        raise AssertionError(sql)
+
+    def one(self, sql, *a):
+        return next(iter(self.q(sql, *a)), None)
+
+    def x(self, sql, *a):
+        t, k = {"ipam_nets": (self.nets, "net"), "ipam_ips": (self.ips, "ip"), "ipam_vlans": (self.vl, "vid")}[sql.split()[2]]
+        if sql.startswith("DELETE"):
+            t.pop(a[0], None)
+        else:
+            cols = [c.strip() for c in sql.split("(")[1].split(")")[0].split(",")]
+            blank = {"note": "", "updated": datetime(2026, 1, 1), **({"vlan": None, "gateway": "", "color": "", "user": "", **{c: "" for c in ipam.NET_TEXT}} if k != "vid" else {})}
+            t[a[0]] = {**blank, **dict(zip(cols, a))}
+
+    def many(self, sql, rows):
+        for r in rows: self.x(sql, *r)
+
+
+def view(**k):
+    return {"routers": [], "leases": [], "devices": [], "networks": [], "_segments": [], "_vlans": [], "_scans": {}, **k}
+
+
+def name(n, ip, zone="example.net"):
+    return {"id": 1, "zone_id": 1, "zone": zone, "name": n, "fqdn": f"{n}.{zone}.", "rtype": "AAAA" if ":" in ip else "A", "rdata": ip}
+
+
+def refused(f, *a):
+    try: f(*a)
+    except IpamError as e: return str(e)
+    raise AssertionError("accepted")
+
+
+db, v = Db(), view()
+ipam.dhcp.view = lambda _: v
+for n in ("10.20.0.0/16", "10.20.30.0/28", "10.20.30.16/28", "10.20.30.32/27", "10.20.30.192/30"):
+    assert ipam.save_net(db, {"net": n, "name": n, "gateway": str(ipaddress.ip_network(n)[1]) if n != "10.20.0.0/16" else ""}, "jan") == n
+db.rec = [name("fw", "10.20.30.2"), name("lost", "10.20.30.100"), name("far", "9.9.9.9")]
+db.rev = ["30.20.10.in-addr.arpa"]
+
+# the /24 of the reverse zone joins the planned networks; a foreign public address does not
+o = ipam.overview(db); m = {n["net"]: n for n in o["nets"]}
+assert "10.20.30.0/24" in m and not [n for n in m if n.startswith("9.")], list(m)
+assert m["10.20.30.0/24"]["parent"] == "10.20.0.0/16" and m["10.20.30.16/28"]["parent"] == "10.20.30.0/24" and m["10.20.30.0/24"]["used"] == 2 and m["10.20.30.0/28"]["size"] == 14
+
+# blocks cover the network without holes and overlaps and are aligned, which the pictures rely on
+def whole(r):
+    pos = 0
+    for b in r["blocks"]:
+        assert b["s"] == pos and b["s"] % b["n"] == 0, b
+        pos += b["n"]
+    assert pos == 2 ** r["window"]["bits"] == len(r["cells"]); return r
+r = whole(ipam.show(db, "10.20.30.0/24")); c = r["cells"]
+assert [b["cidr"].split(".")[-1] for b in r["blocks"]] == ["0/28", "16/28", "32/27", "64/26", "128/26", "192/30", "196/30", "200/29", "208/28", "224/27"]
+assert [c[i].get("edge") for i in (0, 1, 2, 15, 16, 31, 63, 64, 192, 193, 195, 255)] == ["net", "gw", None, "bc", "net", "bc", "bc", None, "net", "gw", "bc", None]
+assert c[2]["st"] == "dns" and c[2]["name"] == "fw.example.net" and c[3]["st"] == "free" and c[70]["st"] == "none" and c[100]["st"] == "dns" and r["blocks"][3]["used"] == 1 and r["reverse"]["id"] == 1
+r = whole(ipam.show(db, "10.20.30.16/28")); assert len(r["blocks"]) == 1 and r["cells"][15]["edge"] == "bc" and [x["net"] for x in r["over"]] == ["10.20.0.0/16", "10.20.30.0/24"]
+r = whole(ipam.show(db, "10.20.99.0/24")); assert r["blocks"][0]["kind"] == "free"
+r = ipam.show(db, "10.20.0.0/16"); assert r["mode"] == "range" and [x["k"] for x in r["sections"][0]["tiles"]] == [30] and r["sections"][0]["tiles"][0]["subnets"] == 4
+assert ipam.show(db, "10.20.30.7")["net"] == "10.20.30.0/24"
+
+# a network that a router uses as a whole keeps its rest; a lease and a range are recognised
+v = view(_segments=[(ipaddress.ip_network("10.9.0.0/24"), {"name": "vlan90", "vlan": "90", "comment": "Office"})], _vlans=[{"vid": 90, "name": "vlan90", "comment": ""}, {"vid": 91, "name": "spare", "comment": ""}],
+         networks=[{"address": "10.9.0.0/24", "comment": "", "gateway": "10.9.0.1", "_r": [(int(ipaddress.ip_address("10.9.0.100")), int(ipaddress.ip_address("10.9.0.199")))]}],
+         leases=[{"ip": "10.9.0.101", "host": "laptop", "mac": "02:00:00:00:00:01", "static": False, "active": True, "online": True, "comment": ""}, {"ip": "10.9.0.7", "host": "", "mac": "02:00:00:00:00:02", "static": True, "active": False, "online": False, "comment": "printer"}])
+ipam.save_net(db, {"net": "10.9.0.16/28", "name": "Cameras"}, "jan")
+r = whole(ipam.show(db, "10.9.0.0/24")); c = r["cells"]
+assert r["known"]["name"] == "Office" and r["known"]["vlan"] == 90 and r["known"]["gateway"] == "10.9.0.1" and {b["kind"] for b in r["blocks"]} == {"net", "rest"}
+assert (c[0]["edge"], c[1]["edge"], c[255]["edge"], c[16]["edge"]) == ("net", "gw", "bc", "net") and c[101]["st"] == "dev" and c[101]["pool"] and c[7]["st"] == "res" and c[7]["name"] == "printer" and "pool" not in c[99]
+o = ipam.overview(db); assert [x["vid"] for x in o["vlans"]] == [90, 91] and o["vlans"][0]["nets"][0]["net"] == "10.9.0.0/24"
+# what a person wrote wins over the router
+ipam.save_net(db, {"net": "10.9.0.0/24", "name": "Main office", "vlan": "95"}, "jan"); x = ipam.show(db, "10.9.0.0/24")["known"]
+assert (x["name"], x["vlan"], x["auto"]["vlan"], x["gateway"]) == ("Main office", 95, 90, "10.9.0.1")
+
+# IPv6: sections of 256 addresses, blocks inside them, addresses standing alone, no broadcast on small links
+v = view()
+db.rec += [name("a", "2001:db8:20:4::12"), name("b", "2001:db8:20:4::13"), name("alone", "2001:db8:20:4:21a:4aff:fe12:3456")]; db.rev.append("4.0.0.0.0.2.0.0.8.b.d.0.1.0.0.2.ip6.arpa")
+ipam.save_net(db, {"net": "2001:db8:20:4::10/124", "name": "Servers"}, "jan"); ipam.save_net(db, {"net": "2001:db8:20:4::20/127"}, "jan")
+r = whole(ipam.show(db, "2001:db8:20:4::/64")); c = r["cells"]
+assert r["window"]["net"] == "2001:db8:20:4::/120" and c[0x10]["edge"] == "net" and c[0x1f]["edge"] == "bc" and "edge" not in c[0x20] and [x["name"] for x in r["alone"]] == ["alone.example.net"] and r["before"] == "" and r["after"] == "2001:db8:20:4::100"
+r = whole(ipam.show(db, "2001:db8:20:4::/64", "2001:db8:20:4:21a:4aff:fe12:3456")); assert r["cells"][0x56]["st"] == "dns" and r["at"] and not r["cells"][0].get("edge")
+r = ipam.show(db, "2001:db8:20::/48"); assert r["mode"] == "range" and r["sections"][0]["tile"] == 64 and [t["k"] for t in r["sections"][0]["tiles"]] == [4]
+for n in ("0.0.0.0/8", "2001:db8::/16"): ipam.show(db, n)
+
+# free space, division and removal
+f = ipam.free(db, "10.20.30.0/24", 26); assert [x["net"] for x in f] == ["10.20.30.128/26", "10.20.30.64/26"] and f[1]["used"] == 1, f
+assert [x["net"] for x in ipam.free(db, "10.20.30.0/24", 30)][:2] == ["10.20.30.64/30", "10.20.30.68/30"] and len(ipam.free(db, "10.20.0.0/16", 24)) == 40
+assert ipam.free(db, "2001:db8:20::/48", 64)[0]["net"] == "2001:db8:20::/64"
+assert ipam.split(db, "10.30.0.0/24", 26, "jan") == 4 and ipam.split(db, "10.30.0.0/24", 26, "jan") == 0 and ipam.remove(db, "10.30.0.0/24", True) == 4 and ipam.remove(db, "10.20.30.0/28", False) == 1
+assert db.nets.get("10.20.0.0/16")
+
+# input
+bad = [{"net": "10.0.0.0"}, {"net": "x/24"}, {"net": "10.0.0.0/4"}, {"net": "10.1.0.0/24", "gateway": "10.2.0.1"}, {"net": "10.1.0.0/24", "vlan": "5000"}, {"net": "10.1.0.0/24", "color": "url(x)"}, {"net": "10.1.0.0/24", "name": "x" * 101}, {"net": "10.20.0.0/16"}]
+for d in bad: refused(ipam.save_net, db, d, "jan")
+assert ipam.save_net(db, {"net": "10.1.0.77/24"}, "jan") == "10.1.0.0/24" and ipam.save_net(db, {"net": "10.1.0.0/25", "old": "10.1.0.0/24"}, "jan") == "10.1.0.0/25" and "10.1.0.0/24" not in db.nets
+refused(ipam.split, db, "10.0.0.0/8", 24, "jan"); refused(ipam.free, db, "10.20.30.0/24", 24); refused(ipam.save_ip, db, {"ip": "x"}, "jan"); refused(ipam.save_ip, db, {"ip": "10.1.0.1", "state": "x"}, "jan")
+ipam.save_ip(db, {"ip": "10.1.0.5", "state": "reserved", "name": "For the new printer"}, "jan"); assert ipam.show(db, "10.1.0.0/25")["cells"][5]["st"] == "res"
+t = ipam.table(db, "10.1.0.0/25"); assert [(x[0], x[2]) for x in t] == [("10.1.0.0", "network"), ("10.1.0.5", "reserved"), ("10.1.0.127", "broadcast")] and all(len(x) == len(ipam.HEAD) for x in t)
+ipam.save_ip(db, {"ip": "10.1.0.5"}, "jan"); assert not db.ips
+assert ipam.save_vlan(db, {"vid": "120", "name": "Guests"}) == 120; refused(ipam.save_vlan, db, {"vid": 120}); ipam.save_vlan(db, {"vid": 121, "old": 120, "name": "Guests"}); assert list(db.vl) == [121]
+assert len(set(COLORS)) == 7
+print("IPAM TEST OK")

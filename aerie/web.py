@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, conffile, core, dhcp, qlog, release, remote, routeros, scan, targets, tools, updates
+from . import __version__, agent, backup as backups, conffile, core, dhcp, ipam, qlog, release, remote, routeros, scan, targets, tools, updates
 from .config import cfg
 from .store import connect, version_text
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
@@ -125,7 +125,7 @@ def api(role: str | None = "viewer", body: bool = False):
                 return js({"error": m, **({"code": "drift"} if m.startswith("conflict:") else {})}, 409 if m.startswith("conflict:") else 422)
             except routeros.Untrusted as e:
                 return js({"error": str(e), "code": "untrusted", "cert": e.cert, "changed": e.changed}, 409)
-            except (ZoneError, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
+            except (ZoneError, ipam.IpamError, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
                 return js({"error": str(e)}, 422)
             except (KeyError, TypeError) as e:
                 import traceback
@@ -205,7 +205,7 @@ def me_save(req, d):
     u = req.state.user
     with connect() as db:
         if "prefs" in d:
-            p = {k: str(v)[:40] for k, v in d["prefs"].items() if k in ("lang", "theme")}
+            p = {k: str(v)[:40] for k, v in d["prefs"].items() if k in ("lang", "theme", "ipam")}
             db.x("UPDATE users SET prefs=%s WHERE id=%s", json.dumps(p), u["id"])
         if "password" in d:
             if not check_pw(str(d.get("old", "")), db.one("SELECT password FROM users WHERE id=%s", u["id"])["password"]):
@@ -456,6 +456,8 @@ def address(req):
         lease = next((x for x in v["leases"] if x["ip"] == key and x["active"]), None) or next((x for x in v["leases"] if x["ip"] == key), None)
         since = int(time.time()) // 3600 - 24
         asked = db.one("SELECT COALESCE(SUM(n),0) n FROM qhour WHERE hour>=%s AND kind='c' AND k=%s", since, key)["n"]
+        net = ipam.subnet_of(ipam.networks(db, v, {ip: {"a": own}}), ip)
+        note = db.one("SELECT * FROM ipam_ips WHERE ip=%s", key)
         ptr = ip.reverse_pointer
         zones = [z for z in db.q("SELECT id, name FROM zones WHERE type='master' AND name LIKE %s", "%.arpa") if ptr.endswith("." + z["name"].lower())]
     other = [{"ip": r["ip"], "name": r["fqdn"].rstrip(".")} for r in rows if "ip" in r and r["fqdn"].lower() in names]
@@ -464,7 +466,7 @@ def address(req):
         other += [{"ip": x["ip"], "name": ""} for x in dev["ips"] if x["ip"] not in seen | {key} and x.get("kind") != "random"]
     out = {"ip": key, "segments": dhcp.segments(v, dhcp.network(key)), "records": own, "ptr": rev, "reverse": max(zones, key=lambda z: len(z["name"]), default=None), "others": other,
            "refs": [{"rtype": r["rtype"], "name": r["fqdn"].rstrip("."), "target": r["target"].rstrip("."), "zone_id": r["zone_id"]} for r in rows if "target" in r and r["target"].lower() in names],
-           "pool": ip.version == 4 and any(a <= int(ip) <= b for n in v["networks"] for a, b in n["_r"]), "asked": int(asked), "device": None, "lease": None}
+           "pool": ip.version == 4 and any(a <= int(ip) <= b for n in v["networks"] for a, b in n["_r"]), "asked": int(asked), "plan": note, "net": ipam.public(net), "device": None, "lease": None}
     if dev:
         x = next(x for x in dev["ips"] if x["ip"] == key)
         out["device"] = {**{k: dev[k] for k in ("key", "mac", "host", "comment", "identity", "model", "port", "own", "probe", "title", "vendor", "services", "random_mac")}, "title_text": dhcp.title(dev),
@@ -481,18 +483,12 @@ def ipmap(req):
     nets: dict = {}
     six: dict = {}
     with connect() as db:
-        for r in db.q("SELECT r.id, r.name, r.fqdn, r.rtype, r.rdata, z.id zone_id, z.name zone FROM records r JOIN zones z ON z.file_id=r.file_id WHERE r.kind='record' "
-                      "AND z.type='master' AND r.rtype IN ('A','AAAA','PTR') ORDER BY z.pos, r.pos"):
-            ptr = r["rtype"] == "PTR"
-            a = dhcp.from_reverse(r["fqdn"]) if ptr else dhcp.addr(r["rdata"].split()[0])
-            if a is None or a.is_loopback:
-                continue
-            name = r["rdata"] if ptr else core.shown(r["name"], r["fqdn"], r["zone"])
+        for a, ptr, rid, zid, name in ipam.dns_rows(db):
             if a.version == 4:
                 e = nets.setdefault(str(a).rsplit(".", 1)[0], {}).setdefault(int(a) & 255, {"a": [], "ptr": []})
             else:
                 e = six.setdefault(dhcp.net64(a), {}).setdefault(a, {"a": [], "ptr": []})
-            e["ptr" if ptr else "a"].append({"id": r["id"], "zone": r["zone_id"], "name": name.rstrip(".")})
+            e["ptr" if ptr else "a"].append({"id": rid, "zone": zid, "name": name})
         rev = {r["name"].lower(): r["id"] for r in db.q("SELECT id, name FROM zones WHERE type='master' AND name LIKE %s", "%.arpa")}
         v = dhcp.view(db)
     rev6 = {}
@@ -520,6 +516,59 @@ def ipmap(req):
         out6.append({"net": n, "segments": dhcp.segments(v, dhcp.network(n + "/64")), "temporary": x["temporary"], "scan": v["_scans"].get(n), "reverse": rev6.get(n), "hosts": hosts})
     out6.sort(key=lambda x: (-sum(bool(i["a"] or i["ptr"]) for i in x["hosts"]), int(ipaddress.IPv6Address(x["net"]))))
     return {"nets": out, "nets6": out6}
+
+
+@api()
+def ipam_view(req):
+    with connect() as db:
+        return ipam.overview(db)
+
+
+@api()
+def ipam_net(req):
+    with connect() as db:
+        return ipam.show(db, req.query_params.get("net", ""), req.query_params.get("at", ""))
+
+
+@api()
+def ipam_free(req):
+    p = req.query_params.get("prefix", "")
+    with connect() as db:
+        return {"free": ipam.free(db, req.query_params.get("net", ""), int(p) if p.isdigit() else 0)}
+
+
+@api("editor", body=True)
+def ipam_save(req, d):
+    """What people write into the plan. It never touches zones or routers."""
+    act, u, r = req.path_params["act"], req.state.user["name"], None
+    with connect() as db:
+        if act == "net":
+            r = {"net": ipam.save_net(db, d, u)}
+        elif act == "remove":
+            r = {"n": ipam.remove(db, d.get("net"), bool(d.get("inside"))), "net": d.get("net")}
+        elif act == "split":
+            r = {"n": ipam.split(db, d.get("net"), int(d["prefix"]), u), "net": d.get("net")}
+        elif act == "ip":
+            r = {"ip": ipam.save_ip(db, d, u)}
+        elif act == "vlan":
+            r = {"vid": ipam.save_vlan(db, d)}
+        else:
+            raise ApiError("not found", 404)
+        db.audit(u, client_ip(req), "plan." + act + (".deleted" if act == "vlan" and d.get("delete") else ""), " ".join(f"{k}={x}" for k, x in r.items()))
+    return r
+
+
+@api()
+def ipam_csv(req):
+    net = req.query_params.get("net", "")
+    with connect() as db:
+        rows = ipam.table(db, net)
+    b = io.StringIO()
+    w = csv.writer(b, delimiter=";")
+    w.writerow(ipam.HEAD)
+    safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" and v else v   # a spreadsheet must not run a text as a formula
+    w.writerows([safe(v) for v in r] for r in rows)
+    return attach(b.getvalue().encode("utf-8-sig"), f"ip-plan-{re.sub('[^0-9a-f]+', '-', net) + '-' if net else ''}{date.today()}.csv", "text/csv; charset=utf-8")
 
 
 @api()
@@ -1351,7 +1400,7 @@ async def lifespan(_):
 app = Starlette(lifespan=lifespan, routes=[
     R("/login", login, "POST"), R("/logout", logout, "POST"), R("/me", me), R("/me", me_save, "POST"),
     R("/users", users), R("/users", user_save, "POST"), R("/users/{id:int}", user_save, "POST"),
-    R("/overview", overview), R("/ipmap", ipmap), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
+    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),

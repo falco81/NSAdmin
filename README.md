@@ -15,6 +15,7 @@ NSAdmin is the name of the repository. The application, its services and its fol
 - **Draft, preview, publish.** Changes collect in a draft. Before publishing you see the exact difference in each file. If BIND refuses the result, everything goes back.
 - **All record types** with a form for each one, from A and MX to SRV, CAA, TLSA, SVCB and DKIM, or a plain text line.
 - **Address map** of IPv4 and IPv6 networks. An IPv6 network is shown in sections of 256 addresses around the addresses in use, and any typed address opens the section around it. Click an address to see and edit every A, AAAA and PTR record that belongs to it.
+- **IP plan.** Subnets, VLANs, gateways and broadcasts of IPv4 and IPv6 in ten looks, from a coloured sheet to a map. MikroTik, DHCP and DNS fill it in, you add customers, contacts and notes.
 - **Server configuration.** Every option of `named.conf` that BIND knows, with a description.
 - **Zone check** finds missing reverse records, targets that do not exist, secondary servers that are not told about changes and more.
 - **Statistics and query log** through dnstap: who asks, for what, how often and how fast.
@@ -27,6 +28,7 @@ NSAdmin is the name of the repository. The application, its services and its fol
 |---|---|
 | ![Address map](docs/screenshots/addresses.png) | ![One address with its A and PTR records](docs/screenshots/address.png) |
 | ![Records of a zone](docs/screenshots/zone.png) | ![Record types](docs/screenshots/new-record.png) |
+| ![IP plan as a coloured sheet](docs/screenshots/ipam-sheet.png) | ![IP plan as blocks by size](docs/screenshots/ipam-blocks.png) |
 | ![Statistics](docs/screenshots/statistics.png) | ![Devices on the network](docs/screenshots/network.png) |
 
 The screenshots show an invented network.
@@ -150,6 +152,17 @@ You confirm the router's certificate on the first connection and no other is acc
 
 Settings, tab Scan. The server pings its own networks, tries a few common TCP ports and reads the ARP tables. It scans only private IPv4 networks and IPv6 networks that DNS manages. A scheduled scan is off until you turn it on.
 
+### IP plan
+
+The plan joins three sources: networks, VLANs, gateways and devices from MikroTik routers and their DHCP servers, names and reverse zones from DNS, and what people write into it. A network known only from a router or a reverse zone is there without any work; editing it stores your name, customer or note, and those have precedence.
+
+- **Networks** can be created, divided into equal parts, merged, or found by size with *Find free space*. A network inside another one becomes its subnet by itself.
+- **Addresses** open the same panel as the address map, with DNS records and the notes of the plan together.
+- **IPv6** is shown in sections of 256 addresses. IPv6 has no broadcast, so the last address of a block is marked instead.
+- **Looks** are chosen in Settings, IP plan, or above each network. The choice belongs to the account.
+
+The plan never changes DNS or a router. It is stored in the database and is a part of whole backups.
+
 ### Backups
 
 **Whole application and DNS** (Settings, Backup) makes one file with everything: the database with users, settings and history, the key that opens stored passwords, the certificate of the web, the BIND configuration and all zone files. The file is always locked with the password of backups (AES-256, PBKDF2). Without that password nobody can open it, so keep it in a password manager.
@@ -211,6 +224,7 @@ python3.14 -m venv .venv
 .venv/bin/python tests/test_core.py
 .venv/bin/python tests/test_backup.py
 .venv/bin/python tests/test_remote.py
+.venv/bin/python tests/test_ipam.py
 .venv/bin/python tests/test_release.py
 .venv/bin/python tools/check_i18n.py
 ```

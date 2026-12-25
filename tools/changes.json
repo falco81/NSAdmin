@@ -1,4 +1,18 @@
 {
+  "1.9.0": {
+    "en": [
+      "IP plan: networks, subnets, VLANs and addresses of IPv4 and IPv6 in one place, with highlighted network, gateway and broadcast addresses",
+      "MikroTik, DHCP and DNS fill the plan in by themselves; names, customers, contacts, ACL lists, speeds and notes can be added to networks and addresses",
+      "Networks can be divided, merged, searched for free space of a given size and downloaded as CSV",
+      "Ten looks of the plan, chosen in Settings, IP plan; the first one is a coloured sheet with a row for each address"
+    ],
+    "cs": [
+      "IP plán: sítě, podsítě, VLANy a adresy IPv4 i IPv6 na jednom místě, se zvýrazněnou adresou sítě, bránou a broadcastem",
+      "MikroTik, DHCP a DNS plán vyplňují samy; k sítím a adresám jde přidat jméno, zákazníka, kontakty, ACL list, rychlost a poznámku",
+      "Sítě jde dělit, slučovat, hledat v nich volné místo dané velikosti a stáhnout jako CSV",
+      "Deset vzhledů plánu, vybírají se v Nastavení, IP plán; první je barevný sešit s řádkem pro každou adresu"
+    ]
+  },
   "1.8.0": {
     "en": [
       "Whole backups: database, settings, keys, BIND configuration and all zones in one file locked with a password (Settings, Backup)",

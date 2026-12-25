@@ -238,7 +238,7 @@ def view(db: DB) -> dict:
     for s in db.q("SELECT ip, mac, last FROM sightings"):
         last[(s["ip"], s["mac"])] = s["last"]
         last[s["ip"]] = max(last.get(s["ip"], s["last"]), s["last"])
-    v = {"routers": [], "leases": [], "networks": [], "bindings": [], "prefixes": [], "router_dns": [], "devices": [], "_names": names, "_connected": [], "_segments": [],
+    v = {"routers": [], "leases": [], "networks": [], "bindings": [], "prefixes": [], "router_dns": [], "devices": [], "_names": names, "_connected": [], "_segments": [], "_vlans": [],
          "_since": None, "_last": last}
     dev: dict[str, dict] = {}
     seen = set()
@@ -319,6 +319,7 @@ def view(db: DB) -> dict:
         own = device(f"router-{r['id']}")
         own.update(own=True, host=r["identity"] or r["name"], model=r["version"])
         vlans = {x.get("name"): x.get("vlan-id", "") for x in g("vlans")}
+        v["_vlans"] += [{"vid": int(x["vlan-id"]), "name": x.get("name", ""), "comment": x.get("comment", "")} for x in g("vlans") if str(x.get("vlan-id", "")).isdigit() and not off(x)]
         for k in ("addresses", "addresses6"):
             for a in g(k):
                 i, net = addr(a.get("address")), network(a.get("address"))
