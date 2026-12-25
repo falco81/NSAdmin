@@ -1,5 +1,5 @@
 // Ten ways to draw one network of the IP plan. All of them get the same data, so switching the look never changes what is shown.
-import { html, useState, Ico, Btn, Empty } from "./ui.js";
+import { html, useState, Ico, Btn, Empty, toast, fail } from "./ui.js";
 import { t, ago, lang } from "./i18n.js";
 import { S, api, set, go } from "./state.js";
 import { utc } from "./network.js";
@@ -10,6 +10,8 @@ export const COLORS = Object.keys(HUE);
 export const hue = n => `--c:var(--f-${HUE[n?.color ?? n] || "zone"})`;
 export const titleOf = n => n ? n.name || n.customer || t("Unnamed network") : t("Free block");
 export const vlanOf = n => n?.vlan ? `VLAN ${n.vlan}` : "";
+/** The second line about a network. */
+const under = n => vlanOf(n) || (n.iface !== titleOf(n) ? n.iface : "");
 /** The end of an address or network, which is what differs inside one map. */
 export const tail = x => { if (!x.includes(":")) return "." + x.split(".").pop(); const y = x.split(":").pop(); return ":" + (!y || y[0] === "/" ? "0" + y : y); };
 const no = ip => ip.includes(":") ? ip.split(":").pop() || "0" : ip.split(".").pop();
@@ -63,7 +65,7 @@ export function Sheet({ x, blocks = x.d.blocks, cells, short }) {
 
 // ------------------------------------------------------------ 2 map with a list of networks
 const Square = ({ x, small }) => html`<div class=${"sq16" + (small ? " sm" : "")} style=${`--k:${Math.min(16, x.d.cells.length)}`}>${x.d.cells.map(c => html`<${Cell} key=${c.i} x=${x} c=${c}/>`)}</div>`;
-const Side = ({ x }) => html`<ul class="panel iside">${x.d.blocks.map(b => html`<li key=${b.cidr} class=${b.kind === "free" ? "none" : ""} style=${hue(b.net)}><i class="sw"></i><div class="grow"><div class="row between"><${Name} x=${x} b=${b} cls="cut"/><span class="mono small">${b.cidr}</span></div><div class="row small dim">${b.net ? html`<span class="nw">${vlanOf(b.net) || b.net.iface || used(b)}</span><${Use} b=${b}/>` : html`<span class="nw">${t("{n} addresses", { n: b.n })}</span><${Warn} b=${b}/><span class="grow"></span><${Make} x=${x} b=${b}/>`}</div></div></li>`)}</ul>`;
+const Side = ({ x }) => html`<ul class="panel iside">${x.d.blocks.map(b => html`<li key=${b.cidr} class=${b.kind === "free" ? "none" : ""} style=${hue(b.net)}><i class="sw"></i><div class="grow"><div class="row between"><${Name} x=${x} b=${b} cls="cut"/><span class="mono small">${b.cidr}</span></div><div class="row small dim">${b.net ? html`<span class="nw">${under(b.net) || used(b)}</span><${Use} b=${b}/>` : html`<span class="nw">${t("{n} addresses", { n: b.n })}</span><${Warn} b=${b}/><span class="grow"></span><${Make} x=${x} b=${b}/>`}</div></div></li>`)}</ul>`;
 const Map16 = ({ x }) => html`<div class="lsplit"><${Square} x=${x}/><${Side} x=${x}/></div>`;
 
 // -------------------------------------------------- 3 blocks whose area is the number of addresses
@@ -77,9 +79,9 @@ function Blocks({ x }) {
   const bits = x.d.window.bits, W = 2 ** Math.ceil(bits / 2), H = 2 ** Math.floor(bits / 2), s = x.d.blocks[x.sel];
   return html`<div class="lsplit"><div class="areas" style=${`aspect-ratio:${W}/${H}`}>${x.d.blocks.map((b, k) => {
     const [a, y] = place(b.s), m = Math.log2(b.n), w = 2 ** Math.ceil(m / 2), h = 2 ** Math.floor(m / 2);
-    return html`<button type="button" key=${b.cidr} class=${"area" + (b.kind === "free" ? " none" : "")} aria-pressed=${String(k === x.sel)} style=${`${hue(b.net)};left:${a / W * 100}%;top:${y / H * 100}%;width:${w / W * 100}%;height:${h / H * 100}%`} onClick=${() => x.setSel(k)}><span class="ain"><b class="cut">${b.net ? titleOf(b.net) : t("Free block")}</b><span class="mono">${tail(b.cidr)}</span><span class="a2">${b.net ? vlanOf(b.net) || b.net.iface : t("{n} addresses", { n: b.n })}</span><span class="a3">${b.net ? used(b) : b.used ? t("{n} in use without a network", { n: b.used }) : ""}${b.net && html`<${Use} b=${b}/>`}</span></span></button>`;
+    return html`<button type="button" key=${b.cidr} class=${"area" + (b.kind === "free" ? " none" : "")} aria-pressed=${String(k === x.sel)} style=${`${hue(b.net)};left:${a / W * 100}%;top:${y / H * 100}%;width:${w / W * 100}%;height:${h / H * 100}%`} onClick=${() => x.setSel(k)}><span class="ain"><b class="cut">${b.net ? titleOf(b.net) : t("Free block")}</b><span class="mono">${tail(b.cidr)}</span><span class="a2">${b.net ? under(b.net) : t("{n} addresses", { n: b.n })}</span><span class="a3">${b.net ? used(b) : b.used ? t("{n} in use without a network", { n: b.used }) : ""}${b.net && html`<${Use} b=${b}/>`}</span></span></button>`;
   })}</div>${s && html`<section class="panel pb stack det" style=${hue(s.net)}>${s.net ? html`<div class="row wrap"><h2 class="grow">${titleOf(s.net)}</h2><${Vlan} n=${s.net}/></div><${Facts} n=${ends(x, s)}/>` : html`<h2>${t("Free block")}</h2><p class="mono">${s.cidr}</p><${Warn} b=${s}/>`}
-    <div class="sq16 sm" style="--k:8">${cellsOf(x, s).slice(0, 64).map(c => html`<${Cell} key=${c.i} x=${x} c=${c}/>`)}</div>${s.n > 64 && html`<p class="small dim">${t("The first 64 addresses are shown here.")}</p>`}<div class="row wrap">${s.net ? html`<${Btn} onClick=${() => x.openNet(s.net.net)}>${t("Open the network")}</${Btn}>${x.ed && html`<${Btn} icon="pencil" onClick=${() => x.edit(s.net)}>${t("Edit")}</${Btn}>`}` : html`<${Make} x=${x} b=${s}/>`}</div></section>`}</div>`;
+    <div class="sq16 sm" style=${`--k:${s.n > 64 ? 16 : 8}`}>${cellsOf(x, s).map(c => html`<${Cell} key=${c.i} x=${x} c=${c}/>`)}</div><div class="row wrap">${s.net ? html`<${Btn} onClick=${() => x.openNet(s.net.net)}>${t("Open the network")}</${Btn}>${x.ed && html`<${Btn} icon="pencil" onClick=${() => x.edit(s.net)}>${t("Edit")}</${Btn}>`}` : html`<${Make} x=${x} b=${s}/>`}</div></section>`}</div>`;
 }
 
 // ------------------------------------------------------------------ 4 halves of halves
@@ -87,7 +89,7 @@ function Tree({ x }) {
   const max = x.d.v === 4 ? 32 : 128, P = max - x.d.window.bits, bl = x.d.blocks, Q = Math.max(...bl.map(b => b.p)), nodes = [];
   for (let p = P; p < Q; p++) { const n = 2 ** (max - p); let i = 0; while (i < bl.length) { if (bl[i].p <= p) { i++; continue; } const s = Math.floor(bl[i].s / n) * n; let j = i; while (j < bl.length && bl[j].s < s + n) j++; nodes.push({ p, s, i, j }); i = j; } }
   return html`<div class="tw"><div class="itree" style=${`--lv:${Q - P}`}>${nodes.map(n => { const cidr = `${x.d.cells[n.s].ip}/${n.p}`, k = x.d.inside.find(y => y.net === cidr) || x.d.net === cidr && x.d.known; return html`<button type="button" class="tnode" key=${cidr} style=${`grid-column:${n.p - P + 1};grid-row:${n.i + 1}/${n.j + 1}`} title=${[cidr, k && titleOf(k)].filter(Boolean).join("\n")} onClick=${() => x.openNet(cidr)}><b>/${n.p}</b><span>${tail(x.d.cells[n.s].ip)}</span></button>`; })}
-    ${bl.map((b, i) => html`<div key=${b.cidr} class=${"tleaf" + (b.kind === "free" ? " none" : "")} style=${`${hue(b.net)};grid-column:${b.p - P + 1}/-1;grid-row:${i + 1};min-height:${Math.max(42, Math.min(150, 34 + b.n))}px`}><b class="mono">${tail(b.cidr)}</b><${Name} x=${x} b=${b} cls="cut"/>${b.net ? html`<span class="nw">${vlanOf(b.net) || b.net.iface}</span><${Trio} x=${x} b=${b}/><span class="grow"></span><span class="nw small">${used(b)}</span>` : html`<span class="dim nw">${t("{n} addresses", { n: b.n })}</span><${Warn} b=${b}/><span class="grow"></span><${Make} x=${x} b=${b}/>`}</div>`)}</div></div>`;
+    ${bl.map((b, i) => html`<div key=${b.cidr} class=${"tleaf" + (b.kind === "free" ? " none" : "")} style=${`${hue(b.net)};grid-column:${b.p - P + 1}/-1;grid-row:${i + 1};min-height:${b.net ? 42 : Math.max(42, Math.min(150, 34 + b.n))}px`}><b class="mono">${tail(b.cidr)}</b><${Name} x=${x} b=${b} cls="cut"/>${b.net ? html`<span class="nw">${under(b.net)}</span><${Trio} x=${x} b=${b}/><span class="grow"></span><span class="nw small">${used(b)}</span><div class="sq16 tcells" style=${`--k:${Math.min(32, b.n)}`}>${cellsOf(x, b).map(c => html`<${Cell} key=${c.i} x=${x} c=${c}/>`)}</div>` : html`<span class="dim nw">${t("{n} addresses", { n: b.n })}</span><${Warn} b=${b}/><span class="grow"></span><${Make} x=${x} b=${b}/>`}</div>`)}</div></div>`;
 }
 
 // ------------------------------------------------------------------------ 5 cards
@@ -154,6 +156,6 @@ function demo() {
 }
 export function LookSettings() {
   const [d] = useState(demo), cur = lookOf()[0], f = () => { }, x = { d, sel: 2, setSel: f, open: f, openNet: f, create: f, edit: f, ed: false, f: "", only: "all" };
-  const pick = async k => { const p = { lang: lang(), theme: document.documentElement.dataset.theme || "dark", ...S.me.prefs, ipam: k }; S.me.prefs = p; set({}); await api("/me", { prefs: p }); };
+  const pick = async k => { const p = { lang: lang(), theme: document.documentElement.dataset.theme || "dark", ...S.me.prefs, ipam: k }; S.me.prefs = p; set({}); try { await api("/me", { prefs: p }); toast(t("Saved")); } catch (e) { fail(e); } };
   return html`<section class="stack"><div><h2>${t("Look of the IP plan")}</h2><p class="dim">${t("Saved with your account, other people can use a different one. The previews show an invented network.")}</p></div><div class="lpick" role="radiogroup" aria-label=${t("Look of the IP plan")}>${LOOKS.map(([k, name, text]) => html`<label key=${k} for=${"look" + k} class=${"lcard" + (k === cur ? " on" : "")}><span class="lprev" aria-hidden="true" inert><span><${Look} x=${x} k=${k}/></span></span><span class="row top"><input type="radio" name="look" id=${"look" + k} value=${k} checked=${k === cur} onChange=${() => pick(k)}/><span class="grow"><b>${k}. ${name()}</b>${k === "1" && html` <span class="tag">${t("default")}</span>`}<span class="small dim">${text()}</span></span></span></label>`)}</div><div><${Btn} icon="layers" onClick=${() => go("/ipam")}>${t("Open the IP plan")}</${Btn}></div></section>`;
 }

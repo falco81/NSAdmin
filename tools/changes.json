@@ -1,4 +1,20 @@
 {
+  "1.9.1": {
+    "en": [
+      "IP plan opens directly in the chosen look, networks are switched like sheets of a spreadsheet; the list of networks has its own tab",
+      "Division tree shows the addresses of each network, so it is useful for undivided networks too",
+      "Fixed: the look chosen in Settings was visible only after a network was opened",
+      "Fixed: the built-in reverse zones 0 and 255 were listed as networks",
+      "Fixed: a frame around the first address after switching IPv6 sections; only a searched address is marked now, with its whole row"
+    ],
+    "cs": [
+      "IP plán se otevírá rovnou ve zvoleném vzhledu, sítě se přepínají jako listy v sešitu; seznam sítí má vlastní záložku",
+      "Strom dělení ukazuje adresy každé sítě, takže se hodí i pro nerozdělené sítě",
+      "Oprava: vzhled zvolený v Nastavení byl vidět až po otevření sítě",
+      "Oprava: vestavěné reverzní zóny 0 a 255 byly mezi sítěmi",
+      "Oprava: rámeček kolem první adresy po přepnutí úseku IPv6; označuje se jen hledaná adresa, a to celým řádkem"
+    ]
+  },
   "1.9.0": {
     "en": [
       "IP plan: networks, subnets, VLANs and addresses of IPv4 and IPv6 in one place, with highlighted network, gateway and broadcast addresses",

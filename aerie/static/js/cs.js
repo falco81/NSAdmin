@@ -1282,7 +1282,6 @@ export const CS = {
   "The VLAN number is 1 to 4094": "Číslo VLAN je 1 až 4094",
   "The address is in no planned network.": "Adresa není v žádné plánované síti.",
   "The area is the number of addresses, so free space is seen at once.": "Plocha je počet adres, takže volné místo je vidět na první pohled.",
-  "The first 64 addresses are shown here.": "Tady je prvních 64 adres.",
   "The gateway must be an address of this network": "Brána musí být adresa z této sítě",
   "The map on the left, rows of the chosen network on the right.": "Vlevo mapa, vpravo řádky vybrané sítě.",
   "The network is divided": "Síť je rozdělená",
@@ -1315,5 +1314,6 @@ export const CS = {
   "{n} networks inside are removed from the plan with their notes. DNS and routers do not change.": "Z plánu se i s poznámkami odeberou sítě uvnitř ({n}). DNS ani routery se nezmění.",
   "{n} networks will be added to the plan, each with {m} addresses. Networks that are already there stay as they are.": "Do plánu přibudou sítě ({n}), každá má {m} adres. Sítě, které tam už jsou, zůstanou, jak jsou.",
   "{n} parts": "částí: {n}",
+  "Plan": "Plán",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

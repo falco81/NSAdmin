@@ -7,6 +7,8 @@ import { useHover } from "./host.js";
 import { COLORS, Facts, Key, Look, LOOKS, Tiles, busy, hue, lookOf, maskOf, role, tail, titleOf, vlanOf } from "./looks.js";
 
 const enc = encodeURIComponent, at = (net, ip) => `/ipam?net=${enc(net)}${ip ? "&at=" + enc(ip) : ""}`;
+/** A section of a large network; unlike at() it does not mark any address. */
+const part = (net, ip) => `/ipam?net=${enc(net)}&from=${enc(ip)}`;
 const plan = () => set({ plan: (S.plan || 0) + 1 });
 const send = async (act, d, text) => { const r = await api("/ipam/" + act, d); toast(text); plan(); return r; };
 const COLOR = () => ({ blue: t("Blue"), gold: t("Gold"), green: t("Green"), violet: t("Violet"), coral: t("Coral"), pink: t("Pink"), teal: t("Teal") });
@@ -71,25 +73,25 @@ const Find = ({ cur }) => { const [v, sv] = useState(""), ok = /^[\da-f.:]+(\/\d
   return html`<form class="row ifind" onSubmit=${run}><${In} mono v=${v} set=${sv} aria-label=${t("Open a network or address")} placeholder=${t("Open a network or address")}/><${Btn} type="submit" cls="sq" icon="chevron-right" label=${t("Open")} disabled=${!ok}/></form>`; };
 function inside(ip, net) { if (ip.includes(":")) return false; const n = x => x.split(".").reduce((a, b) => a * 256 + +b, 0), [a, p] = net.split("/"), s = 2 ** (32 - p); return Math.floor(n(ip) / s) === Math.floor(n(a) / s); }
 
-function Overview({ q }) {
-  const s = useApi(() => api("/ipam"), [S.rev, S.plan]), [f, sf] = useState(""), [e, se] = useState(null), tab = q.tab === "vlans" ? "vlans" : "nets", ed = can("editor");
+function Overview({ q, s }) {
+  const [f, sf] = useState(""), [e, se] = useState(null), tab = q.tab === "vlans" ? "vlans" : "nets", ed = can("editor");
   return html`<div class="ipam stack"><div class="head"><div><h1>${t("IP plan")}</h1><p>${t("Networks, VLANs and addresses in one place. MikroTik, DHCP and DNS fill it in by themselves, you add the rest.")}</p></div><div class="row wrap"><${Find}/><${Btn} icon="download" onClick=${() => download("/api/ipam.csv")}>CSV</${Btn}>${ed && html`<${Btn} kind="primary" icon="plus" onClick=${() => se(tab === "vlans" ? { vlan: {} } : { net: {} })}>${tab === "vlans" ? t("New VLAN") : t("New network")}</${Btn}>`}</div></div>
-    <${Tabs} v=${tab} set=${k => go("/ipam" + (k === "vlans" ? "?tab=vlans" : ""), true)} tabs=${[["nets", t("Networks")], ["vlans", "VLAN"]]}/><${State} s=${s}>${() => html`<div class="stack"><div class="fbox"><${In} v=${f} set=${sf} aria-label=${t("Filter")} placeholder=${t("Filter by name, customer, VLAN or address")}/></div>${tab === "vlans" ? html`<${Vlans} d=${s.data} f=${f} edit=${v => se({ vlan: v })}/>` : html`<${Nets} d=${s.data} f=${f} edit=${n => se({ net: n })}/>`}</div>`}</${State}>
+    <${State} s=${s}>${() => html`<div class="stack"><div class="fbox"><${In} v=${f} set=${sf} aria-label=${t("Filter")} placeholder=${t("Filter by name, customer, VLAN or address")}/></div>${tab === "vlans" ? html`<${Vlans} d=${s.data} f=${f} edit=${v => se({ vlan: v })}/>` : html`<${Nets} d=${s.data} f=${f} edit=${n => se({ net: n })}/>`}</div>`}</${State}>
     ${e?.net && html`<${NetForm} n=${e.net} close=${() => se(null)} done=${(n, old) => !e.net.net && go(at(n))}/>`}${e?.vlan && html`<${VlanForm} v=${e.vlan} close=${() => se(null)}/>`}</div>`;
 }
 
 // ------------------------------------------------------------------ one network
 function Windows({ d }) {
-  return html`<section class="stack-s"><div class="row wrap between"><h2>${t("Sections with something in them")}</h2><span class="row"><${Btn} cls="s" disabled=${!d.before} onClick=${() => go(at(d.net, d.before), true)}>${t("Previous 256")}</${Btn}><${Btn} cls="s" disabled=${!d.after} onClick=${() => go(at(d.net, d.after), true)}>${t("Next 256")}</${Btn}></span></div>
-    <div class="iwins">${d.windows.map(w => html`<button type="button" key=${w.net} aria-pressed=${String(w.net === d.window.net)} onClick=${() => go(at(d.net, w.first), true)}><b class="mono">${w.first}</b><span class="small dim">${t("{n} addresses in use", { n: w.used })}</span></button>`)}</div></section>`;
+  return html`<section class="stack-s"><div class="row wrap between"><h2>${t("Sections with something in them")}</h2><span class="row"><${Btn} cls="s" disabled=${!d.before} onClick=${() => go(part(d.net, d.before), true)}>${t("Previous 256")}</${Btn}><${Btn} cls="s" disabled=${!d.after} onClick=${() => go(part(d.net, d.after), true)}>${t("Next 256")}</${Btn}></span></div>
+    <div class="iwins">${d.windows.map(w => html`<button type="button" key=${w.net} aria-pressed=${String(w.net === d.window.net)} onClick=${() => go(part(d.net, w.first), true)}><b class="mono">${w.first}</b><span class="small dim">${t("{n} addresses in use", { n: w.used })}</span></button>`)}</div></section>`;
 }
 const Hover = ({ x, i }) => { const c = x.d.cells[i], n = x.d.blocks[c.b].net, r = role(c, x.d.v); return html`<div class="stack-s"><b class="mono">${c.ip}</b>${r && html`<span class="row" style=${hue(n)}><i class="sw"></i><b>${r}</b></span>`}<span>${c.names?.length ? c.names.slice(0, 4).join(", ") : c.name || (busy(c) ? t("without a name") : t("free"))}</span>${c.plan?.note && html`<i class="small">${c.plan.note}</i>`}${c.mac && html`<span class="small dim"><span class="mono">${c.mac}</span> ${c.vendor || ""}<br/>${c.online ? t("online") : c.last ? t("Last seen {d}", { d: ago(utc(c.last)) }) : t("offline")}${c.dhcp ? ", " + (c.dhcp === "static" ? t("reservation") : "DHCP") : ""}</span>`}${n && html`<span class="small" style=${hue(n)}><i class="sw"></i>${titleOf(n)} <span class="mono">${n.net}</span> ${vlanOf(n)}</span>`}${c.pool && html`<span class="small dim">${t("In a DHCP range")}</span>`}</div>`; };
 
-function Net({ net, ip }) {
-  const s = useApi(() => api(`/ipam/net?net=${enc(net)}${ip ? "&at=" + enc(ip) : ""}`), [net, ip, S.rev, S.plan, S.dhcp]), [f, sf] = useState(""), [only, so] = useState("all"), [sel, ss] = useState(-1), [e, se] = useState(null), ed = can("editor");
+function Net({ net, ip, from }) {
+  const s = useApi(() => api(`/ipam/net?net=${enc(net)}${ip || from ? "&at=" + enc(ip || from) : ""}`), [net, ip, from, S.rev, S.plan, S.dhcp]), [f, sf] = useState(""), [only, so] = useState("all"), [sel, ss] = useState(-1), [e, se] = useState(null), ed = can("editor");
   useEffect(() => { ss(-1); sf(""); }, [net]);
   const raw = s.data && s.data.mode === "window" ? s.data : null, q = f.trim().toLowerCase();
-  const d = useMemo(() => raw && { ...raw, cells: raw.cells.map(c => { const n = raw.blocks[c.b].net, hit = (!q || [c.ip, c.name, c.mac, c.vendor, c.dev, ...(c.names || []), ...(c.ptr || []), ...Object.values(c.plan || {}), role(c, raw.v), n && [n.name, n.customer, n.contact, vlanOf(n), n.vlan_name].join(" ")].join(" ").toLowerCase().includes(q)) && (only === "all" || (only === "used") === (busy(c) || !!c.edge)); return hit ? c : { ...c, dim: true }; }) }, [raw, q, only]);
+  const d = useMemo(() => raw && { ...raw, at: ip ? raw.at : "", cells: raw.cells.map(c => { const n = raw.blocks[c.b].net, hit = (!q || [c.ip, c.name, c.mac, c.vendor, c.dev, ...(c.names || []), ...(c.ptr || []), ...Object.values(c.plan || {}), role(c, raw.v), n && [n.name, n.customer, n.contact, vlanOf(n), n.vlan_name].join(" ")].join(" ").toLowerCase().includes(q)) && (only === "all" || (only === "used") === (busy(c) || !!c.edge)); return hit ? c : { ...c, dim: true }; }) }, [raw, q, only, ip]);
   const openNet = n => go(at(n)), create = cidr => se({ net: { net: cidr } });
   const first = d ? Math.max(0, d.at ? d.cells.find(c => c.ip === d.at)?.b ?? 0 : d.blocks.findIndex(b => b.kind === "net")) : 0, x = d && { d, f: q, only, sel: sel >= 0 && sel < d.blocks.length ? sel : first, setSel: ss, open: c => openHost(c.ip), openNet, create, edit: n => se({ net: n }), ed };
   const [on, card] = useHover(i => d?.cells[i] && html`<${Hover} x=${x} i=${i}/>`), look = lookOf();
@@ -100,7 +102,7 @@ function Net({ net, ip }) {
   const drop = async (inside, title, text) => await confirm({ title, text, yes: t("Remove"), danger: true }) && send("remove", { net: D.net, inside }, t("Removed from the plan")).then(() => { if (!inside && !k?.auto?.name && !k?.live) go(D.over.length ? at(D.over[D.over.length - 1].net) : "/ipam"); }, fail);
   const pick = v => { const prefs = { ...S.me.prefs, ipam: v }; S.me.prefs = prefs; set({}); api("/me", { prefs }).catch(fail); };
   const info = { ...(k || { net: D.net, v: D.v, p }), first: D.first, last: D.last, size: k?.size ?? (D.v === 4 ? Math.max(1, 2 ** (32 - p) - (p < 31 ? 2 : 0)) : 0) };
-  return html`<div class="ipam stack"><div class="head"><div><nav class="row wrap crumbs"><a class="crumb" href="/ipam">${t("IP plan")}</a>${D.over.map(n => html`<a class="crumb mono" key=${n.net} href=${at(n.net)}>${n.net}</a>`)}</nav><h1><span class="mono">${D.net}</span>${k?.name ? html` <span class="ttl2">${k.name}</span>` : ""}</h1>${k?.note && html`<p>${k.note}</p>`}</div><${Find} cur=${D.net}/></div>
+  return html`<div class="ipam stack"><div class="head"><div><nav class="row wrap crumbs"><a class="crumb" href="/ipam?tab=nets">${t("Networks")}</a>${D.over.map(n => html`<a class="crumb mono" key=${n.net} href=${at(n.net)}>${n.net}</a>`)}</nav><h1><span class="mono">${D.net}</span>${k?.name ? html` <span class="ttl2">${k.name}</span>` : ""}</h1>${k?.note && html`<p>${k.note}</p>`}</div><${Find} cur=${D.net}/></div>
     <${Facts} n=${info} more=${[[t("In use"), D.used, ""], D.reverse && [t("Reverse zone"), html`<a href=${"/zones/" + D.reverse.id}>${D.reverse.name}</a>`, "tx"]]}/>
     <div class="row wrap itools">${d && html`<div class="lsel"><${Sel} aria-label=${t("Look")} v=${look[0]} set=${pick} opts=${LOOKS.map(([a, n]) => [a, `${a}. ${n()}`])}/></div><div class="fbox"><${In} v=${f} set=${sf} aria-label=${t("Filter")} placeholder=${t("Filter by name, customer, VLAN or address")}/></div><${Seg} v=${only} set=${so} label=${t("Show")} opts=${[["all", t("All")], ["used", t("In use")], ["free", t("Free")]]}/>`}<span class="grow"></span>
       ${ed && html`<${Btn} icon=${k ? "pencil" : "plus"} onClick=${() => se({ net: k || { net: D.net } })}>${k ? t("Edit") : t("Add to the plan")}</${Btn}>${p < max - 1 && html`<${Btn} icon="layers" onClick=${() => se({ split: true })}>${t("Divide")}</${Btn}><${Btn} icon="search" onClick=${() => se({ free: true })}>${t("Find free space")}</${Btn}>`}${later.length ? html`<${Btn} icon="undo-2" onClick=${() => drop(true, t("Merge the networks inside {x}?", { x: D.net }), t("{n} networks inside are removed from the plan with their notes. DNS and routers do not change.", { n: later.length }))}>${t("Merge")}</${Btn}>` : null}${k?.planned && html`<${Btn} kind="quiet" icon="trash-2" label=${t("Remove from the plan")} cls="sq" onClick=${() => drop(false, t("Remove {x} from the plan?", { x: D.net }), t("Its name, VLAN and notes are forgotten. DNS and routers do not change."))}/>`}`}<${Btn} kind="quiet" cls="sq" icon="download" label=${t("Download as CSV")} onClick=${() => download("/api/ipam.csv?net=" + enc(D.net))}/></div>
@@ -109,4 +111,20 @@ function Net({ net, ip }) {
     ${D.alone.length ? html`<section class="panel"><div class="ph"><h2>${t("Addresses standing alone")}</h2></div><p class="pb small dim">${t("Devices made these addresses themselves, there is nothing around them.")}</p>${html`<div class="tw"><table><tbody>${D.alone.map(c => html`<tr key=${c.ip} class="link" onClick=${() => openHost(c.ip)}><td class="mono"><button type="button" class="link mono">${c.ip}</button></td><td>${c.name}</td><td class="mono small">${c.mac || ""}</td><td class="small dim nw">${c.online ? t("online") : c.last ? ago(utc(c.last)) : ""}</td></tr>`)}</tbody></table></div>`}</section>` : null}
     ${e?.net && html`<${NetForm} n=${e.net} close=${() => se(null)} done=${(n, old) => old && old === D.net && n !== old && go(at(n), true)}/>`}${e?.split && html`<${SplitForm} net=${D.net} close=${() => se(null)}/>`}${e?.free && html`<${FreeForm} net=${D.net} close=${() => se(null)} create=${n => se({ net: { net: n } })}/>`}</div>`;
 }
-export const Ipam = ({ q }) => q.net ? html`<${Net} net=${q.net} ip=${q.at || ""} key=${q.net}/>` : html`<${Overview} q=${q}/>`;
+const last = v => { try { if (v) localStorage.ipam = v; return localStorage.ipam || ""; } catch { return v || ""; } };
+/** Networks that are drawn on their own; smaller ones are parts of their picture. */
+const sheets = nets => { const by = new Map(nets.map(n => [n.net, n])), whole = n => +n.net.split("/")[1] >= (n.v === 4 ? 24 : 64); return nets.filter(n => { for (let x = by.get(n.parent); x; x = by.get(x.parent)) if (whole(x)) return false; return true; }); };
+/** Switching networks like sheets of a spreadsheet. */
+function Sheets({ nets, cur, add }) {
+  const by = new Map(nets.map(n => [n.net, n])), l = sheets(nets); let on = by.get(cur); while (on && !l.includes(on)) on = by.get(on.parent);
+  useEffect(() => { const e = document.querySelector(".isheets [aria-current]"), p = e?.parentElement; if (p && p.scrollWidth > p.clientWidth) p.scrollLeft = e.offsetLeft - p.offsetLeft - 20; }, [on?.net]);
+  return html`<nav class="isheets" aria-label=${t("Networks")}>${l.map(n => html`<a key=${n.net} href=${at(n.net)} style=${hue(n)} aria-current=${n === on ? "true" : undefined}><b class="cut">${n.name || n.customer || n.net}</b><span class="mono cut">${n.name || n.customer ? n.net : vlanOf(n) || t("{n} addresses in use", { n: n.used })}</span></a>`)}${can("editor") && html`<${Btn} kind="quiet" cls="sq" icon="plus" label=${t("New network")} onClick=${add}/>`}</nav>`;
+}
+export function Ipam({ q }) {
+  const s = useApi(() => api("/ipam"), [S.rev, S.plan]), [nw, sn] = useState(false), nets = s.data?.nets || [], tab = q.net || !q.tab ? "plan" : q.tab;
+  const drawn = n => +n.net.split("/")[1] >= (n.v === 4 ? 24 : 64), kept = last(), net = q.net || nets.find(n => n.net === kept)?.net || sheets(nets).filter(drawn).sort((a, b) => a.v - b.v || b.used - a.used)[0]?.net || nets[0]?.net;
+  useEffect(() => { if (tab === "plan" && s.data && nets.some(n => n.net === net)) last(net); }, [tab, net, s.data]);
+  return html`<div class="ipam stack"><${Tabs} v=${tab} set=${k => go("/ipam" + (k === "plan" ? "" : "?tab=" + k), true)} tabs=${[["plan", t("Plan")], ["nets", t("Networks")], ["vlans", "VLAN"]]}/>
+    ${tab !== "plan" || s.data && !net ? html`<${Overview} q=${q} s=${s}/>` : html`<${State} s=${s}>${() => html`<${Sheets} nets=${nets} cur=${net} add=${() => sn(true)}/>`}</${State}>${net && html`<${Net} net=${net} ip=${q.net && q.at || ""} from=${q.net && q.from || ""} key=${net}/>`}`}
+    ${nw && html`<${NetForm} n=${{}} close=${() => sn(false)} done=${n => go(at(n))}/>`}</div>`;
+}

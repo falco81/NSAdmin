@@ -92,7 +92,7 @@ def networks(db: DB, v: dict, book: dict) -> list[dict]:
         a = x["auto"]
         a["name"], a["vlan"], a["gateway"] = a["name"] or name, a["vlan"] or vlan, a["gateway"] or gateway
 
-    real = lambda n: n and not n.is_loopback and not n.is_link_local and not n.is_multicast and (8 <= n.prefixlen <= 31 if n.version == 4 else 16 <= n.prefixlen <= 127)
+    real = lambda n: n and int(n[0]) and not (n.version == 4 and n[0].is_reserved) and not n.is_loopback and not n.is_link_local and not n.is_multicast and (8 <= n.prefixlen <= 31 if n.version == 4 else 16 <= n.prefixlen <= 127)
     mine: dict = {}
     for d in v["devices"]:
         if d["own"]:

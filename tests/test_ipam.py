@@ -54,11 +54,11 @@ ipam.dhcp.view = lambda _: v
 for n in ("10.20.0.0/16", "10.20.30.0/28", "10.20.30.16/28", "10.20.30.32/27", "10.20.30.192/30"):
     assert ipam.save_net(db, {"net": n, "name": n, "gateway": str(ipaddress.ip_network(n)[1]) if n != "10.20.0.0/16" else ""}, "jan") == n
 db.rec = [name("fw", "10.20.30.2"), name("lost", "10.20.30.100"), name("far", "9.9.9.9")]
-db.rev = ["30.20.10.in-addr.arpa"]
+db.rev = ["30.20.10.in-addr.arpa", "0.in-addr.arpa", "127.in-addr.arpa", "255.in-addr.arpa"]   # the last three are in every BIND
 
 # the /24 of the reverse zone joins the planned networks; a foreign public address does not
 o = ipam.overview(db); m = {n["net"]: n for n in o["nets"]}
-assert "10.20.30.0/24" in m and not [n for n in m if n.startswith("9.")], list(m)
+assert "10.20.30.0/24" in m and not [n for n in m if n.startswith(("9.", "0.", "127.", "255."))], list(m)
 assert m["10.20.30.0/24"]["parent"] == "10.20.0.0/16" and m["10.20.30.16/28"]["parent"] == "10.20.30.0/24" and m["10.20.30.0/24"]["used"] == 2 and m["10.20.30.0/28"]["size"] == 14
 
 # blocks cover the network without holes and overlaps and are aligned, which the pictures rely on
