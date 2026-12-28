@@ -1,4 +1,12 @@
 {
+  "1.11.2": {
+    "en": [
+      "The name offered for a device is no longer cut at a dot that belongs to the name: Switch-2.5G-8 is offered as Switch-2-5G-8. A domain is still left out"
+    ],
+    "cs": [
+      "Jméno navržené pro zařízení se už neuřízne u tečky, která do něj patří: pro Switch-2.5G-8 se navrhne Switch-2-5G-8. Doména se dál vynechá"
+    ]
+  },
   "1.11.1": {
     "en": [
       "Addresses: forgetting a device asks for confirmation first"

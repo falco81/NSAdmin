@@ -6,8 +6,10 @@ import { openEditor } from "./editor.js";
 import { ReadBtn, ScanBtn } from "./scan.js";
 
 export const utc = s => s && (s.endsWith("Z") ? s : s + "Z");
+/** The name without its domain. A dot may also belong to the name, such as in Switch-2.5G-8: a domain ends with letters only. */
+const short = s => { const h = s.trim().replace(/\.+$/, ""), i = h.indexOf("."); return i > 0 && /^([a-z0-9_-]+\.)*([a-z]{2,}|xn--[a-z0-9-]+)$/i.test(h.slice(i + 1)) ? h.slice(0, i) : h; };
 /** A record name made from what a device calls itself. */
-export const labelOf = l => { for (const s of [l.host.split(".")[0], (l.identity || "").split(".")[0], /\s/.test(l.comment.trim()) ? "" : l.comment]) { const x = s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63); if (x) return x; } return ""; };
+export const labelOf = l => { for (const s of [short(l.host), short(l.identity || ""), /\s/.test(l.comment.trim()) ? "" : l.comment]) { const x = s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63); if (x) return x; } return ""; };
 const isV6 = ip => ip.includes(":");
 /** Names of the VLANs (router interfaces) of a network, with the VLAN number unless the name already says it. */
 export const segText = l => { const o = (l || []).map(s => s.vlan && !new RegExp(`(^|\\D)0*${s.vlan}(\\D|$)`).test(s.name) ? `${s.name} (VLAN ${s.vlan})` : s.name); return o.slice(0, 2).join(", ") + (o.length > 2 ? ` +${o.length - 2}` : ""); };

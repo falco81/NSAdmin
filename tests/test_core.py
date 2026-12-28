@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.dirname(__file__) + "/..")
 from datetime import date
 from aerie.zonefile import Zone, split_logical, next_serial, ZoneError
 from aerie import conffile as cf
+from aerie import dhcp
 R = os.environ.get("SAMPLE", os.path.dirname(os.path.abspath(__file__)) + "/sample")
 ZN = {z["file"]: z["name"] for z in cf.zones(open(R + "/etc/named.conf").read()) if z["file"]}
 def rd(p): return open(p, newline="").read()
@@ -101,6 +102,14 @@ def test_conf_ops():
     for bad in ["a; b", "a {", "}", ""]:
         try: cf.op_set(t, [oi, ri], bad); assert 0, bad
         except cf.ConfError: pass
+
+def test_device_names():
+    for host, want in {"Switch-2.5G-8-PoE": "Switch-2-5G-8-PoE", "pc": "pc", "pc.lan": "pc", "pc.home.example.net": "pc", "pc.example.net.": "pc", "phone-14.2": "phone-14-2",
+                       "a.xn--p1ai": "a", ".": "", "My TV": "My-TV", "v1.2.example.net": "v1"}.items():
+        assert dhcp.host_label(host, "") == want, (host, dhcp.host_label(host, ""))
+    for name in ("Switch-2-5G-8-PoE.example.net", "Switch-2.example.net"):
+        assert dhcp.same_name("Switch-2.5G-8-PoE", "", [{"name": name}]), name
+    assert not dhcp.same_name("Switch-2.5G-8-PoE", "", [{"name": "other.example.net"}])
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):

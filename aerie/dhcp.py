@@ -218,11 +218,11 @@ def dns_names(db: DB) -> dict[str, list[dict]]:
 
 def same_name(host: str, comment: str, names: list[dict]) -> bool:
     """True when the device name or the comment on the router matches one of the DNS names."""
-    host, com = plain(host.split(".")[0]), plain(comment)
+    hosts, com = {plain(short(host)), plain(host.split(".")[0])}, plain(comment)
     words = {plain(w) for w in re.split(r"[\s,;:()/]+", comment)}
     for n in names:
         first = plain(n["name"].split(".")[0])
-        if first and (first in (host, com) or first in words or len(first) > 3 and first in com):
+        if first and (first in hosts or first == com or first in words or len(first) > 3 and first in com):
             return True
     return False
 
@@ -529,9 +529,15 @@ def for_map6(v: dict) -> dict:
     return out
 
 
+def short(host: str) -> str:
+    """The name without its domain. A dot may also belong to the name, such as in Switch-2.5G-8: a domain ends with letters only."""
+    first, _, rest = host.strip().rstrip(".").partition(".")
+    return first if first and re.fullmatch(r"([A-Za-z0-9_-]+\.)*([A-Za-z]{2,}|xn--[A-Za-z0-9-]+)", rest) else host
+
+
 def host_label(host: str, comment: str) -> str:
     """A usable record name from the device name or a one-word comment."""
-    for s in (host.split(".")[0], comment if " " not in comment.strip() else ""):
+    for s in (short(host), comment if " " not in comment.strip() else ""):
         s = re.sub(r"[^A-Za-z0-9-]+", "-", ascii_(s).strip()).strip("-")[:63]
         if s:
             return s
