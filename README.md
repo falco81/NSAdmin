@@ -150,7 +150,7 @@ You confirm the router's certificate on the first connection and no other is acc
 
 ### Network scan
 
-Settings, tab Scan. The server pings its own networks, tries a few common TCP ports and reads the ARP tables. It scans only private IPv4 networks and IPv6 networks that DNS manages. A scheduled scan is off until you turn it on.
+Settings, tab Scan. The server pings its own networks, tries a few common TCP ports and reads the ARP tables. It scans only private IPv4 networks and IPv6 networks that DNS manages. A scheduled scan is off until you turn it on. A device that stops answering stays in the address map as offline and is forgotten after 30 days; the time can be changed there, and a single address can be forgotten from its panel.
 
 ### IP plan
 

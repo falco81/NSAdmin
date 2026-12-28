@@ -26,8 +26,9 @@ from . import dhcp
 from .backup import get, put
 from .store import connect
 
-DEFAULT = {"enabled": False, "every": 60, "skip": [], "tcp": True, "identify": True, "six": True}
+DEFAULT = {"enabled": False, "every": 60, "skip": [], "tcp": True, "identify": True, "six": True, "keep": 30}
 EVERY = (15, 30, 60, 180, 360, 720, 1440)
+KEEP = (7, 14, 30, 90, 180, 400)                                # days until a device that no longer answers is forgotten
 PROBE = (443, 80, 22, 445, 8080, 62078)                          # one of these reveals most devices that ignore ping
 PORTS = {21: "FTP", 22: "SSH", 23: "Telnet", 53: "DNS", 80: "HTTP", 139: "NetBIOS", 443: "HTTPS", 445: "SMB", 554: "RTSP", 631: "IPP", 1883: "MQTT", 3306: "MySQL", 3389: "RDP",
          5000: "5000", 5432: "PostgreSQL", 5900: "VNC", 6053: "ESPHome", 8006: "Proxmox", 8080: "HTTP 8080", 8123: "Home Assistant", 8291: "WinBox", 8443: "HTTPS 8443", 9090: "9090",
@@ -396,12 +397,36 @@ def router_arp(net: str, v: dict):
 
 def settings(d: dict, known: list[str]) -> dict:
     try:
-        o = {"enabled": bool(d["enabled"]), "every": int(d["every"]), "skip": [str(x) for x in d["skip"] if x in known], **{k: bool(d[k]) for k in ("tcp", "identify", "six")}}
+        o = {"enabled": bool(d["enabled"]), "every": int(d["every"]), "keep": int(d.get("keep", DEFAULT["keep"])), "skip": [str(x) for x in d["skip"] if x in known], **{k: bool(d[k]) for k in ("tcp", "identify", "six")}}
     except (KeyError, TypeError, ValueError):
         raise ScanError("enter whole numbers") from None
     if o["every"] not in EVERY:
         raise ScanError("choose how often to scan")
+    if o["keep"] not in KEEP:
+        raise ScanError("choose how long to remember devices")
     return o
+
+
+def _drop(db, where: str, *args) -> None:
+    """Removes addresses from the memory of scans. When they were last seen stays known, the check of unused names needs it."""
+    db.x("INSERT IGNORE INTO sightings (ip, mac, first, last) SELECT ip, mac, first, last FROM scan_hosts WHERE " + where, *args)
+    db.x("DELETE FROM scan_hosts WHERE " + where, *args)
+
+
+def expire(db) -> None:
+    """Forgets devices that have not answered for the chosen time; IPv6 addresses change often, so 60 days at most."""
+    keep = int(get(db, "scan", DEFAULT)["keep"])
+    _drop(db, "last < UTC_TIMESTAMP() - INTERVAL IF(ip LIKE %s, %s, %s) DAY", "%:%", min(keep, 60), keep)
+
+
+def forget(db, ip: str) -> None:
+    """Forgets one address that only a scan knows and that does not answer now."""
+    found = [x for d in dhcp.view(db)["devices"] for x in d["ips"] if x["ip"] == ip]
+    if not any("scan" in x["src"] for x in found):
+        raise ScanError("no scan remembers this address")
+    if any(x["online"] or x["src"] != ["scan"] for x in found):
+        raise ScanError("this address is in use or the router knows it")
+    _drop(db, "ip=%s", ip)
 
 
 def store(db, net: str, res: dict[str, dict], started: datetime) -> None:
@@ -441,7 +466,7 @@ def run(only: list[str] | None = None) -> None:
             STATE["done"] += 1
             STATE["found"] += len(res)
         with connect() as db:
-            db.x("DELETE FROM scan_hosts WHERE last < UTC_TIMESTAMP() - INTERVAL IF(ip LIKE %s, 60, 400) DAY", "%:%")
+            expire(db)
     except Exception as e:                                       # noqa: BLE001
         STATE["error"] = str(e)[:300]
         print("scan:", repr(e), flush=True)
@@ -461,15 +486,19 @@ def status(db) -> dict:
     v = dhcp.view(db)
     at = {r["net"]: r for r in db.q("SELECT * FROM scan_nets")}
     s = get(db, "scan", DEFAULT)
-    return {"settings": s, "every": EVERY, "progress": dict(STATE), "nets": [
+    return {"settings": s, "every": EVERY, "keep": KEEP, "progress": dict(STATE), "nets": [
         {"net": n, "at": at[n]["at"] if n in at else None, "up": at[n]["up"] if n in at else 0, "segments": dhcp.segments(v, dhcp.network(n + ("/64" if ":" in n else ".0/24")))}
         for n in networks(v, reverse_nets(db))]}
 
 
 def scheduler() -> None:
+    swept = 0.0
     while True:
         try:
             with connect() as db:
+                if time.time() - swept > 3600:                   # also when nobody scans any more
+                    expire(db)
+                    swept = time.time()
                 s, last = get(db, "scan", DEFAULT), get(db, "scan_state", {"started": 0})["started"]
                 due = s["enabled"] and not STATE["running"] and time.time() - last >= s["every"] * 60 - 5
                 if due:

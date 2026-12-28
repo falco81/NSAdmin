@@ -661,6 +661,7 @@ def scan_settings(req, d):
     with connect() as db:
         s = scan.settings(d, [n["net"] for n in scan.status(db)["nets"]])
         backups.put(db, "scan", s)
+        scan.expire(db)
         db.audit(req.state.user["name"], client_ip(req), "scan.settings", json.dumps(s))
     return {"ok": True}
 
@@ -675,6 +676,17 @@ def scan_run(req, d):
                 raise ApiError("this network cannot be scanned", 422)
         scan.start(nets)
         db.audit(req.state.user["name"], client_ip(req), "scan.run", ", ".join(nets or ["*"]))
+    return {"ok": True}
+
+
+@api("editor", body=True)
+def scan_forget(req, d):
+    ip = dhcp.addr(str(d.get("ip", "")))
+    if not ip:
+        raise ApiError("enter one address", 422)
+    with connect() as db:
+        scan.forget(db, str(ip))
+        db.audit(req.state.user["name"], client_ip(req), "scan.forget", str(ip))
     return {"ok": True}
 
 
@@ -1454,7 +1466,7 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/update", update_view), R("/update", update_settings, "POST"), R("/update/check", update_check, "POST"), R("/update/schedule", update_schedule, "POST"), R("/update/install", update_install, "POST"),
     R("/traffic", traffic), R("/querylog", querylog), R("/querylog/detail", querylog_detail), R("/querylog.csv", querylog_csv), R("/collection", collection),
     R("/collection", collection_settings, "POST"), R("/collection/clear", collection_clear, "POST"),
-    R("/scan", scan_status), R("/scan", scan_settings, "POST"), R("/scan/run", scan_run, "POST"), R("/scan/stop", scan_stop, "POST"), R("/scan/progress", scan_progress),
+    R("/scan", scan_status), R("/scan", scan_settings, "POST"), R("/scan/run", scan_run, "POST"), R("/scan/stop", scan_stop, "POST"), R("/scan/forget", scan_forget, "POST"), R("/scan/progress", scan_progress),
     R("/dhcp", dhcp_view), R("/dhcp/read", router_read, "POST"), R("/routers", routers), R("/routers", router_save, "POST"), R("/routers/test", router_test, "POST"),
     R("/routers/{id:int}", router_save, "POST"),
     R("/rndc", rndc, "POST"), R("/service", service, "POST"), R("/tools/{name}", tool, "POST"), R("/lookup", lookup, "POST"),

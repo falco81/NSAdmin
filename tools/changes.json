@@ -1,4 +1,16 @@
 {
+  "1.11.0": {
+    "en": [
+      "Addresses: a device that no longer answers and is known only from an earlier scan can be forgotten from the panel of its address",
+      "Settings, Scan: choose after how many days devices that do not answer are forgotten. The default is 30 days instead of 400, so older ones disappear after this update",
+      "The panel of an address says when it was last seen instead of calling a silent address used"
+    ],
+    "cs": [
+      "Adresy: zařízení, které už neodpovídá a zná ho jen dřívější sken, jde v panelu adresy zapomenout",
+      "Nastavení, Sken: volba, po kolika dnech se neodpovídající zařízení zapomenou. Výchozí je 30 dní místo 400, starší proto po této aktualizaci zmizí",
+      "Panel adresy u neodpovídající adresy ukazuje, kdy byla naposledy vidět, a netvrdí, že je obsazená"
+    ]
+  },
   "1.10.1": {
     "en": [
       "Addresses: the Read MikroTik button next to Scan reads all connected routers at once and redraws the map"

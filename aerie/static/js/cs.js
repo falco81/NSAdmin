@@ -1375,5 +1375,16 @@ export const CS = {
   "Leave empty": "Nechat prázdné",
   "Type to search": "Napište, co hledáte",
   "Read MikroTik": "Načíst MikroTik",
+  "Choose how long to remember devices": "Zvolte, jak dlouho si zařízení pamatovat",
+  "Forget devices that have not answered for": "Zapomenout zařízení, která neodpověděla",
+  "Forget this device": "Zapomenout toto zařízení",
+  "No scan remembers this address": "Tuto adresu si žádný sken nepamatuje",
+  "Nothing answers here now and DNS does not know the address.": "Teď tu nic neodpovídá a DNS adresu nezná.",
+  "Nothing answers here now, last seen {d}. DNS does not know the address.": "Teď tu nic neodpovídá, naposledy vidět {d}. DNS adresu nezná.",
+  "Only an earlier scan knows it. It comes back when it answers again.": "Zná ho jen dřívější sken. Až znovu odpoví, zase se objeví.",
+  "This address is in use or the router knows it": "Tato adresa se používá nebo ji zná router",
+  "Until then the address map shows them as offline. IPv6 addresses are forgotten after 60 days at most. Data from MikroTik and DNS stay as they are.": "Do té doby je mapa adres ukazuje jako nepřipojená. Adresy IPv6 se zapomenou nejpozději po 60 dnech. Údaje z MikroTiku a DNS zůstávají beze změny.",
+  "{ip} was forgotten": "{ip}: zapomenuto",
+  "{n} days": "{n} dní",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

@@ -1,8 +1,8 @@
 // One address: all its names, the reverse record and the device behind it, edited together.
 import { PlanBox } from "./ipam.js";
-import { html, useState, useEffect, useRef, Ico, Btn, Type, In, Sel, Layer, Note, Load, confirm, toast } from "./ui.js";
+import { html, useState, useEffect, useRef, Ico, Btn, Type, In, Sel, Layer, Note, Load, confirm, toast, fail } from "./ui.js";
 import { t, ago, nf } from "./i18n.js";
-import { S, api, set, can, go, stage, zoneOf, relName, draftRequest, clearDraft, refresh } from "./state.js";
+import { S, api, set, can, go, stage, zoneOf, relName, draftRequest, clearDraft, refresh, loadDhcp } from "./state.js";
 import { reverseName, ip6 } from "./rr.js";
 import { segText, utc, labelOf, big6, str6 } from "./network.js";
 import { split6 } from "./map.js";
@@ -66,6 +66,7 @@ const Name = ({ fq, zone }) => { const f = bare(fq), z = "." + zone; return html
 
 function Sheet({ d, preset, close, shut, move, dirty }) {
   const toMap = () => shut(() => go(`/addresses/${d.ip.includes(":") ? str6(big6(d.ip) >> 64n << 64n) : d.ip.replace(/\.\d+$/, "")}?at=${d.ip}`));
+  const forget = () => shut(async () => { try { await api("/scan/forget", { ip: d.ip }); toast(t("{ip} was forgotten", { ip: d.ip })); set({ rev: S.rev + 1 }); loadDhcp(); } catch (e) { fail(e); } });
   const ed = can("editor"), six = d.ip.includes(":"), A = six ? "AAAA" : "A", dv = d.device, ls = d.lease, rz = d.reverse, zones = S.zones.filter(z => z.type === "master" && !z.builtin && z.file_id && !z.name.endsWith(".arpa"));
   const sug = preset || (dv && !dv.own ? labelOf(dv) : ""), used = d.records.length || d.ptr.length;
   // rows: existing A records. ptrs: PTR records, `link` ties one to the name it translates to, so both change together. news: forms for new records.
@@ -100,7 +101,7 @@ function Sheet({ d, preset, close, shut, move, dirty }) {
   return html`<${Layer} kind="drawer" cls="host" close=${shut}>
     <div class="hh"><div class="row between"><div class="hip"><h2>${d.ip}</h2><p class="small dim">${segText(d.segments) && html`<b>${segText(d.segments)}</b>`}${dv ? html`<span class="st"><i class=${"dot" + (dv.online ? " on" : "")}></i>${dv.online ? t("online") : dv.last ? t("Last seen {d}", { d: ago(utc(dv.last)) }) : t("not seen yet")}</span>` : null}</p></div><span class="row"><${Btn} kind="quiet" cls="sq" icon="grid-3x3" label=${t("Show in the address map")} onClick=${toMap}/><${Btn} kind="quiet" cls="sq" icon="x" label=${t("Close")} onClick=${shut}/></span></div><${Strip} ip=${d.ip} move=${move}/></div>
     <div class="ob">
-      ${!used ? html`<p class="hs"><${Ico} n="info"/>${dv || ls ? t("The address is in use, but DNS does not know it.") : d.pool ? t("Free, but in a DHCP range, so the router may give it to another device.") : t("This address is free.")}</p>` : null}
+      ${!used ? html`<p class="hs"><${Ico} n="info"/>${dv && !dv.online && !ls ? dv.last ? t("Nothing answers here now, last seen {d}. DNS does not know the address.", { d: ago(utc(dv.last)) }) : t("Nothing answers here now and DNS does not know the address.") : dv || ls ? t("The address is in use, but DNS does not know it.") : d.pool ? t("Free, but in a DHCP range, so the router may give it to another device.") : t("This address is free.")}</p>` : null}
       ${rows.length || ptrs.length ? html`<section class="rs a"><div class="rh"><div><h3>${t("Names that lead to this address")}</h3><p class="small dim">${t("Who asks for the name gets {ip}.", { ip: d.ip })}</p></div>${ed && html`<${Btn} cls="s" icon="plus" onClick=${() => add("", true)}>${t("Add a name")}</${Btn}>`}</div>
         <div class="names">${rows.map(x => { const e = !x.del && errA(x), back = isP(fq(x)), nm = bare(fq(x)); return html`<div key=${x.k} class=${"nr" + (x.del ? " gone" : "") + (x.open && !x.del ? " open" : "")}><${Type} v=${A}/>
           ${x.open && !x.del ? html`<div class="ne"><div class="nz"><${In} mono v=${x.name} set=${v => up(sr, x.k, { name: v })} aria-label=${t("Name")} aria-invalid=${e ? "true" : undefined}/><span class="sfx mono">.${x.zone}</span></div><div class="nx"><label><span>TTL</span><${In} v=${x.ttl} set=${v => up(sr, x.k, { ttl: v })} placeholder=${t("zone default")}/></label><label class="grow"><span>${t("Comment")}</span><${In} v=${x.comment} set=${v => up(sr, x.k, { comment: v })}/></label></div><${Err} e=${e}/></div>`
@@ -124,7 +125,7 @@ function Sheet({ d, preset, close, shut, move, dirty }) {
           ${f.more ? html`<div class="nx"><label><span>TTL</span><${In} v=${f.ttl} set=${v => up(sn, f.k, { ttl: v })} placeholder=${t("zone default")}/></label><label class="grow"><span>${t("Comment")}</span><${In} v=${f.comment} set=${v => up(sn, f.k, { comment: v })}/></label></div>` : html`<div><${Btn} kind="quiet" cls="s" onClick=${() => up(sn, f.k, { more: true })}>${t("TTL and comment")}</${Btn}></div>`}<${Err} e=${e}/></section>`; })}
       ${ed && !used && news.some(f => f.name.trim()) ? html`<div><${Btn} icon="plus" onClick=${() => add("", true)}>${t("Add another name")}</${Btn}></div>` : null}
       <${PlanBox} d=${d} move=${x => shut(() => go(x))}/>
-      ${kv.length ? html`<section><h3>${t("On the network")}</h3><dl class="kv hk">${kv.map(([a, b]) => html`<dt>${a}</dt><dd>${b}</dd>`)}</dl></section>` : null}
+      ${kv.length ? html`<section><h3>${t("On the network")}</h3><dl class="kv hk">${kv.map(([a, b]) => html`<dt>${a}</dt><dd>${b}</dd>`)}</dl>${ed && dv && !dv.online && !ls && dv.via.join() === "scan" ? html`<div class="row wrap"><${Btn} cls="s" icon="trash-2" onClick=${forget}>${t("Forget this device")}</${Btn}><span class="small dim grow">${t("Only an earlier scan knows it. It comes back when it answers again.")}</span></div>` : null}</section>` : null}
       ${d.others.length ? html`<section><h3>${t("Other addresses of the same names and device")}</h3><div class="hc">${d.others.map(o => html`<button type="button" key=${o.ip + o.name} onClick=${() => move(o.ip)}><${Type} v=${o.ip.includes(":") ? "AAAA" : "A"}/><span class="mono">${o.ip}</span><span class="small dim cut">${o.name}</span><${Ico} n="chevron-right" cls="faint"/></button>`)}</div></section>` : null}
       ${d.refs.length ? html`<section><h3>${t("Records that depend on these names")}</h3><div class="hc">${d.refs.map(x => html`<a href=${"/zones/" + x.zone_id} key=${x.rtype + x.name + x.target} onClick=${() => close()}><${Type} v=${x.rtype}/><span class="mono">${x.name}</span><span class="small dim cut">${x.target.split(".")[0]}</span><${Ico} n="chevron-right" cls="faint"/></a>`)}</div>${rows.some(x => (x.del || x.name.trim() !== x.was.name) && d.refs.some(y => same(y.target, full(x.was.name, x.zone)))) && html`<${Note} icon="triangle-alert"><p>${t("You are removing or renaming a name that these records use. Change them too.")}</p></${Note}>`}</section>` : null}
     </div>
