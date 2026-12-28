@@ -4,6 +4,12 @@ import { t, nf, ago } from "./i18n.js";
 import { S, api, can, set, loadDhcp } from "./state.js";
 import { segText, utc } from "./network.js";
 
+/** Reads all connected routers now; everything drawn from them follows. */
+export function ReadBtn({ label }) {
+  const [b, sb] = useState(false), l = (S.dhcp?.routers || []); if (!can("editor") || !l.length) return null;
+  const read = async () => { sb(true); try { const x = await api("/dhcp/read", {}); x.errors.length ? fail(x.errors.map(e => t(e)).join("\n")) : toast(t("Data from the router was read")); } catch (e) { fail(e); } await loadDhcp(); sb(false); set({ rev: S.rev + 1 }); };
+  return html`<${Btn} icon="refresh-cw" disabled=${b} title=${l.map(r => `${r.identity || r.name}: ${r.last_ok ? t("read {d}", { d: ago(utc(r.last_ok)) }) : t("not read yet")}`).join("\n")} onClick=${read}>${b ? t("Reading") : label || t("Read now")}</${Btn}>`;
+}
 /** Starts a scan of the given networks (all chosen ones without `nets`) and shows how it goes. */
 export function ScanBtn({ nets, kind = "", label }) {
   const [p, sp] = useState(null), was = useRef(false);

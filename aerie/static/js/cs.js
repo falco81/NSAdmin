@@ -1374,5 +1374,6 @@ export const CS = {
   "Add {x}": "Přidat {x}",
   "Leave empty": "Nechat prázdné",
   "Type to search": "Napište, co hledáte",
+  "Read MikroTik": "Načíst MikroTik",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

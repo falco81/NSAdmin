@@ -1,4 +1,12 @@
 {
+  "1.10.1": {
+    "en": [
+      "Addresses: the Read MikroTik button next to Scan reads all connected routers at once and redraws the map"
+    ],
+    "cs": [
+      "Adresy: tlačítko Načíst MikroTik vedle skenu hned načte všechny připojené routery a překreslí mapu"
+    ]
+  },
   "1.10.0": {
     "en": [
       "IP plan: the VLAN of a network is chosen from a list with search; a new number creates the VLAN together with the network. Values from MikroTik are still filled in and followed",

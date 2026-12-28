@@ -1,9 +1,9 @@
 // What MikroTik knows about the network, next to DNS. Read-only: buttons only open the record editor.
-import { html, useState, useEffect, Ico, Btn, Type, In, Seg, Tabs, Empty, Note, toast, fail } from "./ui.js";
+import { html, useState, useEffect, Ico, Btn, Type, In, Seg, Tabs, Empty, Note } from "./ui.js";
 import { t, ago, nf } from "./i18n.js";
 import { S, api, can, go, loadDhcp, openHost } from "./state.js";
 import { openEditor } from "./editor.js";
-import { ScanBtn } from "./scan.js";
+import { ReadBtn, ScanBtn } from "./scan.js";
 
 export const utc = s => s && (s.endsWith("Z") ? s : s + "Z");
 /** A record name made from what a device calls itself. */
@@ -38,12 +38,11 @@ const Names = ({ l }) => l.length ? l.map(n => html`<div>${n}</div>`) : html`<sp
 const Nothing = () => html`<${Empty}>${t("Nothing matches.")}</${Empty}>`;
 
 export function Network({ q }) {
-  const [b, sb] = useState(false), d = S.dhcp, tab = q.tab || "devices";
+  const d = S.dhcp, tab = q.tab || "devices";
   useEffect(() => { loadDhcp(); const i = setInterval(loadDhcp, 30000); return () => clearInterval(i); }, []);
-  const read = async () => { sb(true); try { const x = await api("/dhcp/read", {}); x.errors.length ? fail(x.errors.map(e => t(e)).join("\n")) : toast(t("Data from the router was read")); } catch (e) { fail(e); } await loadDhcp(); sb(false); };
   if (!d?.routers.length && !d?.devices.length) return html`<div class="head"><div><h1>${t("Network")}</h1></div></div><div class="panel"><${Empty}><p style="max-width:60ch">${t("Add your MikroTik to see devices, DHCP leases and IPv6 addresses next to DNS records, find free addresses and check names.")}</p>${can("admin") && html`<a class="btn primary" href="/settings?tab=mikrotik">${t("Connect MikroTik")}</a>`}<p>${t("Without a router you can at least scan the networks.")}</p><${ScanBtn}/></${Empty}></div>`;
   const six = d.prefixes.length || d.bindings.length || d.devices.some(x => x.ips.some(a => a.v === 6));
-  return html`<div class="head"><div><h1>${t("Network")}</h1><p>${d.routers.map((r, i) => html`${i ? "; " : ""}${r.identity || r.name}${r.version && `, ${r.version}`}, ${r.last_ok ? t("read {d}", { d: ago(utc(r.last_ok)) }) : t("not read yet")}`)}</p></div><div class="row wrap"><${ScanBtn} label=${t("Scan networks")}/>${can("editor") && d.routers.length ? html`<${Btn} icon="refresh-cw" disabled=${b} onClick=${read}>${b ? t("Reading") : t("Read now")}</${Btn}>` : null}</div></div>
+  return html`<div class="head"><div><h1>${t("Network")}</h1><p>${d.routers.map((r, i) => html`${i ? "; " : ""}${r.identity || r.name}${r.version && `, ${r.version}`}, ${r.last_ok ? t("read {d}", { d: ago(utc(r.last_ok)) }) : t("not read yet")}`)}</p></div><div class="row wrap"><${ScanBtn} label=${t("Scan networks")}/><${ReadBtn}/></div></div>
     ${d.routers.filter(r => r.error).map(r => html`<${Note} key=${r.id} icon="triangle-alert"><p><b>${r.name}</b>: ${t(r.error)}${r.last_ok && html` <span class="dim">${t("You see the last data that was read.")}</span>`}</p></${Note}>`)}
     <${Tabs} v=${tab} set=${k => go("/network?tab=" + k, true)} tabs=${[["devices", t("Devices")], d.routers.length && ["leases", t("DHCP leases")], six && ["ipv6", "IPv6"], d.routers.length && ["dns", t("DNS in MikroTik")]]}/>
     ${tab === "leases" ? html`<${Leases} d=${d}/>` : tab === "ipv6" ? html`<${Six} d=${d}/>` : tab === "dns" ? d.router_dns.map(r => html`<${RouterDns} r=${r} key=${r.router}/>`) : html`<${Devices} d=${d}/>`}`;
