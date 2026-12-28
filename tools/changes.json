@@ -1,4 +1,12 @@
 {
+  "1.11.1": {
+    "en": [
+      "Addresses: forgetting a device asks for confirmation first"
+    ],
+    "cs": [
+      "Adresy: zapomenutí zařízení se nejdřív zeptá na potvrzení"
+    ]
+  },
   "1.11.0": {
     "en": [
       "Addresses: a device that no longer answers and is known only from an earlier scan can be forgotten from the panel of its address",

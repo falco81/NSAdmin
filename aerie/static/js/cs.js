@@ -1386,5 +1386,7 @@ export const CS = {
   "Until then the address map shows them as offline. IPv6 addresses are forgotten after 60 days at most. Data from MikroTik and DNS stay as they are.": "Do té doby je mapa adres ukazuje jako nepřipojená. Adresy IPv6 se zapomenou nejpozději po 60 dnech. Údaje z MikroTiku a DNS zůstávají beze změny.",
   "{ip} was forgotten": "{ip}: zapomenuto",
   "{n} days": "{n} dní",
+  "Forget {x}?": "Zapomenout {x}?",
+  "The address will be shown as free. DNS, MikroTik and the IP plan stay as they are. The device comes back when a scan finds it again.": "Adresa se bude ukazovat jako volná. DNS, MikroTik a IP plán zůstanou beze změny. Zařízení se vrátí, až ho sken znovu najde.",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

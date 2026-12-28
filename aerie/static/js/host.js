@@ -66,7 +66,7 @@ const Name = ({ fq, zone }) => { const f = bare(fq), z = "." + zone; return html
 
 function Sheet({ d, preset, close, shut, move, dirty }) {
   const toMap = () => shut(() => go(`/addresses/${d.ip.includes(":") ? str6(big6(d.ip) >> 64n << 64n) : d.ip.replace(/\.\d+$/, "")}?at=${d.ip}`));
-  const forget = () => shut(async () => { try { await api("/scan/forget", { ip: d.ip }); toast(t("{ip} was forgotten", { ip: d.ip })); set({ rev: S.rev + 1 }); loadDhcp(); } catch (e) { fail(e); } });
+  const forget = async () => await confirm({ title: t("Forget {x}?", { x: dv.title_text === d.ip ? d.ip : `${dv.title_text} (${d.ip})` }), text: t("The address will be shown as free. DNS, MikroTik and the IP plan stay as they are. The device comes back when a scan finds it again."), yes: t("Forget this device"), danger: true }) && shut(async () => { try { await api("/scan/forget", { ip: d.ip }); toast(t("{ip} was forgotten", { ip: d.ip })); set({ rev: S.rev + 1 }); loadDhcp(); } catch (e) { fail(e); } });
   const ed = can("editor"), six = d.ip.includes(":"), A = six ? "AAAA" : "A", dv = d.device, ls = d.lease, rz = d.reverse, zones = S.zones.filter(z => z.type === "master" && !z.builtin && z.file_id && !z.name.endsWith(".arpa"));
   const sug = preset || (dv && !dv.own ? labelOf(dv) : ""), used = d.records.length || d.ptr.length;
   // rows: existing A records. ptrs: PTR records, `link` ties one to the name it translates to, so both change together. news: forms for new records.
