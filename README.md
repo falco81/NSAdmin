@@ -168,14 +168,22 @@ The plan never changes DNS or a router. It is stored in the database and is a pa
 
 ### Backups
 
-**Whole application and DNS** (Settings, Backup) makes one file with everything: the database with users, settings and history, the key that opens stored passwords, the certificate of the web, the BIND configuration and all zone files. The file is always locked with the password of backups (AES-256, PBKDF2). Without that password nobody can open it, so keep it in a password manager.
+**Backups** in the menu makes one file with everything a new server needs, and sends it to other places. The file is always locked with the password of the backups (AES-256, PBKDF2). Nobody can open it without that password, so keep it outside this server too.
 
-- **Targets:** a folder on this server, a mounted network share, SFTP, SCP, SMB, FTPS, FTP. A backup goes to all targets that are turned on, and each keeps its own number of copies. SFTP and SCP check the host key of the server, FTPS its certificate.
-- **Schedule:** daily or weekly. A failed backup is repeated every hour, at most three times.
-- **Test:** the newest backup is read back, opened and checked without changing anything, by hand, once a week or after every backup.
-- **Restore:** from a target or from a file. The current state is saved first to `/var/lib/aerie/before-restore`, the last three copies are kept. If BIND refuses the restored files, the current ones come back.
+| In the backup | Not in the backup |
+|---|---|
+| the whole database: users, settings, history, IP plan, routers | programs of the system |
+| the key that opens stored passwords, the certificate of the web, `aerie.toml` | log files |
+| the BIND configuration, all zones, `rndc` and DNSSEC keys | accounts of the system with their passwords |
+| settings of the server: network, firewall, name resolution, cron, nginx, SSH service, system services | private keys of the SSH service |
+| the installation package of Aerie and a list of installed packages, addresses, routes and disks | files over 512 MB, they are named in the result |
 
-An empty server is restored from the command line after `install.sh`. Every backup carries `RESTORE.md` with the exact steps, also for a restore without Aerie:
+- **Places:** a folder on this server or a mounted disk, SFTP, SCP, FTPS, FTP, SMB. A backup goes to every place that is switched on. **Try** signs in, writes, reads and removes a small file. It also shows the key or the certificate of a new server, so that it can be trusted.
+- **When:** every day or every week. A failed backup is repeated every hour, at most three times. The menu shows a mark when the last backup or its test failed.
+- **Try backups:** the newest backup is fetched and everything a restore needs is checked, including that BIND can read every zone. Nothing is changed. It runs by hand, after every backup or once a week.
+- **Restore:** from a place or from a file. The current state is saved first to `/var/lib/aerie/before-restore`, the last three are kept. If BIND refuses the restored files, the current ones come back. Settings of the server are never put back by themselves.
+
+After a disaster, install a new server from the package inside the backup and put the data back from the command line. Every backup carries `RESTORE.md` with the exact steps, also for DNS without Aerie:
 
 ```bash
 sudo aerie restore aerie-SERVER-DATE.tar.gz.enc
@@ -183,7 +191,7 @@ sudo aerie restore aerie-SERVER-DATE.tar.gz.enc
 
 A new folder on this server is created for the account `aerie`. An existing one stays as it is, so give the account the right to write there. Home folders, system folders and folders of DNS cannot be used.
 
-**DNS files on this server** are quick unlocked copies of zones and BIND configuration in `/var/lib/aerie/backups`, by default every day at 2:30, keeping 7 daily, 4 weekly and 6 monthly ones. They contain keys, but not users, history or the MikroTik connection.
+**Copies of DNS files** (Settings) are quick unlocked copies of zones and BIND configuration in `/var/lib/aerie/backups`, by default every day at 2:30, keeping 7 daily, 4 weekly and 6 monthly ones. They contain keys, but not users, history or the MikroTik connection.
 
 ### Your own certificate
 

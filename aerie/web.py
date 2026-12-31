@@ -192,8 +192,8 @@ def me(req):
     u = req.state.user
     with connect() as db:
         new = updates.newest(db) if u["role"] == "admin" else ""
-        look = ipam.look(db)
-    return {"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new, "look": look}
+        look, bad = ipam.look(db), u["role"] == "admin" and remote.trouble(db)
+    return {"name": u["name"], "role": u["role"], "prefs": json.loads(u["prefs"]), "version": __version__, "update": new, "look": look, "backup": bad}
 
 
 def need_pw(p: str) -> str:
@@ -351,7 +351,7 @@ def drift(req):
             if full and (d["kind"] == "zone" or req.state.user["role"] == "admin"):
                 old = db.render(known[d["path"]]) if d["path"] in known else ""
                 d["diff"] = core.udiff(old, disk[d["path"]]["content"] if d["path"] in disk else "", d["path"])
-        return {"drift": res, "problems": snap["problems"]}
+        return {"drift": res, "problems": snap["problems"], "backup": req.state.user["role"] == "admin" and remote.trouble(db)}
 
 
 @api("editor", body=True)
@@ -1186,11 +1186,20 @@ def rb_forget(d, by, ip):
     with remote.LOCK, connect() as db:
         l = backups.get(db, key, {"l": []})["l"]
         backups.put(db, key, {"l": [x for x in l if "at" in d and x["at"] != d["at"]]})
-        db.audit(by, ip, "remote.list.clear", d["list"])
+        if "at" not in d:
+            db.audit(by, ip, "remote.list.clear", d["list"])
+    return {"ok": True}
+
+
+def rb_erase(d, by, ip):
+    t = rb_stored(d)
+    remote.erase(t, str(d["name"]))
+    remote.audit(by, ip, "remote.backup.delete", f"{d['name']} ({t['name']})")
     return {"ok": True}
 
 
 RB = {
+    "erase": rb_erase,
     "settings": rb_settings, "target": rb_target, "switch": rb_switch, "remove": rb_remove, "test": rb_test, "key": rb_key, "keytext": rb_key_text, "hostkey": rb_hostkey, "cert": rb_cert, "forget": rb_forget,
     "job": lambda d, by, ip: remote.job(),
     "guide": lambda d, by, ip: remote.guide(),
@@ -1253,6 +1262,8 @@ def update_settings(req, d):
 @api("admin", body=True)
 def update_install(req, d):
     v = str(d["version"])
+    if remote.JOB["running"]:                                    # the installation restarts the service in the middle of it
+        raise ApiError("a backup is running, install the update when it finishes")
     with connect() as db:
         url = updates.url(db)
     data, sig = release.download(url, v)

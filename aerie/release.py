@@ -227,7 +227,7 @@ def stage(version: str, data: bytes, sig: bytes) -> None:
         raise ReleaseError("the update service did not start: " + r.stderr.strip()[:500])
 
 
-KEEP = [APP + "/app", APP + "/venv", "/etc/systemd/system/aerie-agent.service", "/etc/systemd/system/aerie-web.service",
+KEEP = [APP + "/app", APP + "/package", APP + "/venv", "/etc/systemd/system/aerie-agent.service", "/etc/systemd/system/aerie-web.service",
         "/etc/systemd/system/aerie-update.service", "/usr/local/sbin/aerie", "/var/named/update"]
 PREVIOUS = APP + "/previous"
 

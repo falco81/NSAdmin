@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import glob
 import grp
 import hashlib
 import json
@@ -439,14 +440,24 @@ def op_dump_zone(a):
 WEB_TLS = "/etc/aerie/tls/"
 WEB_FILES = ("/etc/aerie/aerie.toml", "/etc/nginx/conf.d/aerie.conf")
 DNS_EXTRA = ("/etc/rndc.key", "/etc/rndc.conf", "/etc/sysconfig/named")
-BIG = 64 * 2 ** 20
+BIG = 512 * 2 ** 20
+# settings of the whole server; they are only stored, a restore never writes them, the guide says how to use them
+SYSTEM = [re.compile(x) for x in (
+    r"/etc/(hostname|hosts|resolv\.conf|nsswitch\.conf|fstab|os-release|locale\.conf|chrony\.conf|crontab|named-chroot\.files|sysctl\.conf|my\.cnf)",
+    r"/etc/(sysctl\.d|cron\.(d|hourly|daily|weekly|monthly)|logrotate\.d|my\.cnf\.d|yum\.repos\.d|sudoers\.d)/[^/]+",
+    r"/etc/sysconfig/(iptables|ip6tables|iptables-config|ip6tables-config|nftables\.conf|network|named-chroot|selinux)", r"/etc/sysconfig/network-scripts/(ifcfg|route|route6|rule)-[^/]+",
+    r"/etc/NetworkManager/(NetworkManager\.conf|(conf\.d|system-connections|dispatcher\.d)/[^/]+)", r"/etc/(firewalld|nftables|nginx)/.+", r"/etc/ssh/(sshd_config|sshd_config\.d/[^/]+)", r"/etc/selinux/config",
+    r"/etc/systemd/system/([^/]+\.(service|timer|mount|automount)|[^/]+\.d/[^/]+\.conf)", r"/etc/systemd/(resolved|timesyncd|journald)\.conf", r"/etc/aerie/original/[^/]+", r"/var/spool/cron/[^/]+")]
+SYSTEM_TOPS = ("/etc/*", "/etc/*.d/*", "/etc/cron.*/*", "/etc/sysconfig/*", "/etc/sysconfig/network-scripts/*", "/etc/NetworkManager/**", "/etc/firewalld/**", "/etc/nftables/**", "/etc/nginx/**", "/etc/ssh/**",
+               "/etc/selinux/config", "/etc/systemd/*", "/etc/systemd/system/*", "/etc/systemd/system/*.d/*", "/etc/aerie/original/*", "/var/spool/cron/*")
+RESTORED = ("dns", "web")
 STAGE = "/run/aerie-restore"
 NO_FOLDER = ("/etc", "/usr", "/boot", "/dev", "/proc", "/sys", "/run", "/root", "/home", "/bin", "/sbin", "/lib", "/lib64", "/tmp", "/var/tmp", "/var/run", "/var/lock", "/var/lib/mysql",
              "/var/spool", "/var/log", "/opt/aerie", "/lost+found")
 
 
 def backup_kind(p: str) -> str:
-    """dns: configuration, zones and keys of BIND; web: files of this application; empty: never in a backup."""
+    """dns: configuration, zones and keys of BIND; web: files of this application; system: settings of the server, never put back; empty: never in a backup."""
     if norm(p, "/") != p or os.path.basename(p).startswith(".aerie-"):
         return ""
     if p in WEB_FILES or p.startswith(WEB_TLS) and p.count("/") == 4:
@@ -454,12 +465,46 @@ def backup_kind(p: str) -> str:
     data = [d.rstrip("/") + x for d in {cfg.zone_dir, "/var/named"} for x in ("/data/", "/chroot/")]      # statistics, logs and mounts of bind-chroot
     if any(p.startswith(x) for x in data):
         return ""
-    return "dns" if p in DNS_EXTRA or is_conf_path(p) or _inside(p, cfg.zone_dir) else ""
+    if p in DNS_EXTRA or is_conf_path(p) or _inside(p, cfg.zone_dir):
+        return "dns"
+    return "system" if any(x.fullmatch(p) for x in SYSTEM) else ""
+
+
+def is_program(p: str) -> bool:
+    """A script or a program. The executable bit alone means nothing, files copied from Windows often have it."""
+    if not os.stat(p).st_mode & 0o111:
+        return False
+    with open(p, "rb") as f:
+        return f.read(4).startswith((b"#!", b"\x7fELF"))
+
+
+def outside() -> list[str]:
+    """Files that the BIND configuration names and that lie where a backup does not reach."""
+    out = set()
+    for p in conf_texts():
+        with open(p, "rb") as f:
+            text = decode(f.read())[0]
+        for x in re.findall(r'\b(?:include|file|bindkeys-file|session-keyfile|secret-file)\s+"(/[^"\n]+)"', text):
+            if os.path.isfile(x) and not backup_kind(norm(x, "/")) and not x.startswith(("/var/log/", "/run/", "/var/run/", "/proc/")) and "/data/" not in x and not any(_inside(x, d) for d in cfg.read_dirs):
+                out.add(x)
+    return sorted(out)
+
+
+def conf_texts() -> list[str]:
+    l = [cfg.named_conf]
+    for x in cfg.conf_prefixes:
+        d = os.path.dirname(x)
+        l += [os.path.join(d, n) for n in os.listdir(d) if os.path.join(d, n).startswith(x)]
+    for d in cfg.conf_dirs:
+        l += [os.path.join(t, n) for t, _, names in os.walk(d) for n in names]
+    return [p for p in dict.fromkeys(l) if os.path.isfile(p) and os.path.getsize(p) < 4 * 2 ** 20]
 
 
 def op_backup_files(_):
-    """Every file a whole backup holds. Programs, links and huge files are left out."""
+    """Every file a whole backup holds. What cannot be stored is listed, so that nobody relies on it."""
     paths = {cfg.named_conf, *DNS_EXTRA, *WEB_FILES}
+    for x in SYSTEM_TOPS:
+        paths |= {p for p in glob.glob(x, recursive=True, include_hidden=True) if backup_kind(p) == "system"}
     for x in cfg.conf_prefixes:
         d = os.path.dirname(x)
         paths |= {os.path.join(d, n) for n in os.listdir(d) if os.path.join(d, n).startswith(x)}
@@ -467,15 +512,22 @@ def op_backup_files(_):
         for d, dirs, names in os.walk(top):
             dirs[:] = [n for n in dirs if d.rstrip("/") not in ("/var/named", cfg.zone_dir.rstrip("/")) or n not in ("data", "chroot")]
             paths |= {os.path.join(d, n) for n in names}
-    out, skipped = [], []
+    out, skipped, links = [], outside(), []
     for p in sorted(paths):
         kind = backup_kind(p)
         try:
-            st = os.stat(p) if kind == "web" else os.lstat(p)
+            if kind == "dns" and os.path.islink(p):              # the target is stored under its own name, or listed as missing
+                links.append([p, os.readlink(p)])
+                if os.path.isfile(p) and not backup_kind(os.path.realpath(p)):
+                    skipped.append(p)
+                continue
+            st = os.stat(p)
         except OSError:
             continue
-        if not kind or not stat.S_ISREG(st.st_mode) or st.st_mode & 0o111:
+        if not kind or not stat.S_ISREG(st.st_mode):
             continue
+        if kind == "dns" and is_program(p):
+            kind = "system"
         if st.st_size > BIG:
             skipped.append(p)
             continue
@@ -483,14 +535,29 @@ def op_backup_files(_):
             who = pwd.getpwuid(st.st_uid)[0], grp.getgrgid(st.st_gid)[0]
         except KeyError:
             who = "root", cfg.named_group
-        out.append({"path": p, "kind": kind, "size": st.st_size, "mode": st.st_mode & 0o666, "owner": who[0], "group": who[1]})
-    return {"files": out, "skipped": skipped}
+        out.append({"path": p, "kind": kind, "size": st.st_size, "mode": st.st_mode & (0o777 if kind == "system" else 0o666), "owner": who[0], "group": who[1]})
+    return {"files": out, "skipped": skipped, "links": links, "system": system_info()}
+
+
+def system_info() -> str:
+    """What a new server should look like, as text for people."""
+    out = []
+    for title, cmd in (("System", ["cat", "/etc/os-release"]), ("Kernel", ["uname", "-a"]), ("Addresses", ["ip", "address"]), ("Routes", ["ip", "route"]), ("Routes IPv6", ["ip", "-6", "route"]), ("Disks", ["lsblk", "-f"]),
+                       ("Mounted", ["findmnt", "--real"]), ("BIND", [cfg.named_bin, "-V"]), ("Enabled services", ["systemctl", "list-unit-files", "--state=enabled", "--no-pager", "--no-legend"]), ("Packages", ["rpm", "-qa"])):
+        try:
+            text = run(cmd)[1].strip()
+        except (OSError, AgentError):
+            continue
+        if title == "Packages":
+            text = "\n".join(sorted(text.splitlines()))
+        out.append(f"# {title}: {' '.join(cmd)}\n\n{text}\n")
+    return "\n".join(out)
 
 
 def op_backup_read(a):
     p = str(a["path"])
     kind = backup_kind(p)
-    if not kind or os.path.islink(p) and kind != "web":
+    if not kind or os.path.islink(p) and kind == "dns":
         raise AgentError("this file does not belong to a backup")
     with open(p, "rb") as f:
         f.seek(int(a.get("pos", 0)))
@@ -504,7 +571,7 @@ def op_restore_put(a):
             subprocess.run(["rm", "-rf", STAGE], check=True)
             os.mkdir(STAGE, 0o700)
         p = str(a["path"])
-        if not backup_kind(p):
+        if backup_kind(p) not in RESTORED:
             raise AgentError("this file does not belong to a backup")
         with open(os.path.join(STAGE, sha(p.encode())), "ab") as f:
             f.write(base64.b64decode(a["data"]))
@@ -518,7 +585,7 @@ def op_restore_apply(a):
         for f in a["files"]:
             p = str(f["path"])
             kind = backup_kind(p)
-            if not kind or p in WEB_FILES:
+            if kind not in RESTORED or p in WEB_FILES:
                 raise AgentError("this file does not belong to a backup")
             with open(os.path.join(STAGE, sha(p.encode())), "rb") as s:
                 data = s.read()
@@ -526,7 +593,7 @@ def op_restore_apply(a):
                 raise AgentError("the package is damaged")
             if kind == "web" and os.path.islink(p):              # managed by another program, for example an ACME client
                 continue
-            if os.path.islink(p) or os.path.exists(p) and (not os.path.isfile(p) or os.stat(p).st_mode & 0o111):
+            if os.path.islink(p) or os.path.exists(p) and (not os.path.isfile(p) or is_program(p)):
                 raise AgentError(f"{p}: not a data file")
             cur = open(p, "rb").read() if os.path.exists(p) else None
             if cur != data:

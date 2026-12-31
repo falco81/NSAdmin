@@ -93,6 +93,12 @@ chown -R root:root $APP/app.new; chmod -R u=rwX,go=rX $APP/app.new
 [ -x $APP/venv/bin/python ] || python3.14 -m venv $APP/venv
 $APP/venv/bin/python -m pip install -q --disable-pip-version-check --require-hashes --only-binary :all: -r "$SRC/deploy/requirements.txt"
 rm -rf $APP/app; mv $APP/app.new $APP/app
+# the whole package stays on the server, backups carry it so that a new server can be installed without a download
+rm -rf $APP/package.new; mkdir $APP/package.new
+for f in aerie deploy install.sh uninstall.sh LICENSE.md THIRD-PARTY-NOTICES.md; do if [ -e "$SRC/$f" ]; then cp -r "$SRC/$f" $APP/package.new/; fi; done
+find $APP/package.new -name __pycache__ -prune -exec rm -rf {} +
+chown -R root:root $APP/package.new; chmod -R u=rwX,go=rX $APP/package.new
+rm -rf $APP/package.old; if [ -d $APP/package ]; then mv $APP/package $APP/package.old; fi; mv $APP/package.new $APP/package; rm -rf $APP/package.old
 if [ ! -f $ETC/aerie.toml ]; then
   cat > $ETC/aerie.toml <<E
 db_socket = "$SOCK"
@@ -127,6 +133,9 @@ if [ ! -f /etc/nginx/conf.d/aerie.conf ]; then
   if [ "$(printf '%s\n' 1.25.1 "$(nginx -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" | sort -V | head -1)" = 1.25.1 ]; then
     sed -i 's/ ssl http2;/ ssl;/; s/^    ssl_certificate  /    http2 on;\n&/' /etc/nginx/conf.d/aerie.conf
   fi
+fi
+if [ -z "$UPGRADE" ] && [ ! -e /proc/net/if_inet6 ]; then           # IPv6 is turned off in the kernel, nginx would not start
+  sed -i 's/^\( *\)\(listen *\[::\]\)/\1#\2/' /etc/nginx/conf.d/aerie.conf /etc/nginx/nginx.conf
 fi
 nginx -t 2>/dev/null || { nginx -t; die "the nginx configuration is not valid"; }
 

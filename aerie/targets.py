@@ -118,6 +118,8 @@ def clean(d: dict, old: dict | None = None) -> dict:
     """A target from the form. A password left empty keeps the stored one, but only for the same server."""
     old = old or {}
     k = str(old.get("kind") or d.get("kind") or "")
+    if k in ("local", "folder") and d.get("kind") in ("local", "folder"):      # the same place, only the check of the mounted disk differs
+        k = d["kind"]
     t = {"id": old.get("id") or secrets.token_hex(6), "kind": k, "enabled": bool(d.get("enabled", old.get("enabled", True))), "path": text(d.get("path"), 400).rstrip("/") or ("/" if k in ("local", "folder") else "")}
     if k not in ("local", "folder"):
         t |= {"host": text(d.get("host"), 253), "user": text(d.get("user"), 128)}
@@ -156,7 +158,7 @@ def clean(d: dict, old: dict | None = None) -> dict:
         if t["check"] == "ca" and not t["ca"]:
             raise TargetError("insert the certificate of the authority in PEM format")
         if t["check"] == "pin" and len(t["pin"]) != 64:
-            raise TargetError("the fingerprint has 64 hexadecimal digits, Test shows the one of the server")
+            raise TargetError("the fingerprint has 64 hexadecimal digits, Try shows the one of the server")
     return t | {f: old[f] for f in ("last", "tested") if f in old}
 
 
@@ -367,18 +369,31 @@ class Ftp:
                 c.load_cert_chain(d + "/c", d + "/k")
         return c
 
+    def _connect(self, host, context):
+        """TLS up to the certificate of the server, without signing in."""
+        t = self.t
+        self.ftp = (Implicit if t.get("implicit") else Explicit)(context=context, timeout=TIMEOUT)
+        self.ftp.name = t["host"]
+        self.ftp.connect(host, t["port"])
+        self.ftp.host = t["host"]
+        if not t.get("implicit"):
+            self.ftp.auth()
+        self.server_cert = cert_info(ssl.DER_cert_to_PEM_cert(self.ftp.sock.getpeercert(True)))
+
     def open(self):
         t = self.t
         host = locate(t["host"]) or t["host"]
         if t["kind"] == "ftps":
-            self.ftp = (Implicit if t.get("implicit") else Explicit)(context=self._context(), timeout=TIMEOUT)
-            self.ftp.name = t["host"]
-            self.ftp.connect(host, t["port"])
-            self.ftp.host = t["host"]
-            if not t.get("implicit"):
-                self.ftp.auth()
-            der = self.ftp.sock.getpeercert(True)
-            self.server_cert = {"fingerprint": hashlib.sha256(der).hexdigest(), "subject": x509.load_der_x509_certificate(der).subject.rfc4514_string()}
+            try:
+                self._connect(host, self._context())
+            except ssl.SSLCertVerificationError:                 # looks at the refused certificate, so that a person can compare it; nothing is sent
+                try:
+                    c = ssl.create_default_context()
+                    c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
+                    self._connect(host, c)
+                except (*ftplib.all_errors, ValueError):
+                    pass
+                raise
             if t.get("check") == "pin" and self.server_cert["fingerprint"] != t["pin"]:
                 raise TargetError("the server shows a different certificate than the pinned one")
         else:
@@ -622,20 +637,31 @@ def reason(e: Exception) -> str:
 
 
 def test(t: dict) -> dict:
-    """Signs in, writes a small file, finds it in the list and deletes it."""
-    out, began, tr = {"ok": False, "steps": []}, time.time(), transport(t)
+    """Signs in, writes a small file, finds it in the list, reads it back and deletes it. A server with SSH that is not trusted yet only shows its key."""
+    if t["kind"] in ("sftp", "scp") and not t.get("hostkey"):
+        try:
+            return {"ok": False, "steps": [], "hostkey": fingerprints(keyscan(t))}
+        except Exception as e:                                   # noqa: BLE001
+            return {"ok": False, "steps": [], "error": reason(e)}
+    out, began, tr, body = {"ok": False, "steps": []}, time.time(), transport(t), "Written by the test of a backup target. It can be deleted.\n"
     try:
         tr.open()
         out["steps"].append("open")
         name = f"aerie-test-{secrets.token_hex(6)}.txt"
         with tempfile.NamedTemporaryFile("w", prefix="aerie-") as f:
-            f.write("Written by the test of a backup target. It can be deleted.\n")
+            f.write(body)
             f.flush()
             tr.put(f.name, name)
         out["steps"].append("write")
         if name not in [x["name"] for x in tr.list()]:
             raise TargetError("the server does not list the file after it was sent")
         out["steps"].append("list")
+        with tempfile.TemporaryDirectory(prefix="aerie-test-", dir=workdir()) as d:
+            tr.get(name, d + "/back")
+            with open(d + "/back") as f:
+                if f.read() != body:
+                    raise TargetError("the file came back different than it was sent")
+        out["steps"].append("read")
         tr.delete(name)
         out["steps"].append("delete")
         out["ok"] = True

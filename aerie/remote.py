@@ -10,6 +10,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import secrets
 import shutil
 import socket
@@ -17,6 +18,7 @@ import subprocess
 import tarfile
 import threading
 import time
+import tomllib
 from datetime import datetime, timedelta
 
 import pymysql
@@ -26,7 +28,8 @@ from pymysql.cursors import SSCursor
 from . import __version__, agent, core, dhcp, targets
 from .backup import due, get, put
 from .config import cfg
-from .release import ReleaseError, number
+from .release import ReleaseError, folder, number, package_name
+from .release import running as updating
 from .routeros import RouterError
 from .store import DB, connect
 from .targets import TargetError
@@ -34,7 +37,7 @@ from .targets import TargetError
 STATE = os.environ.get("AERIE_STATE", "/var/lib/aerie")
 WORK, BEFORE = targets.WORK, STATE + "/before-restore"
 DEFAULT = {"enabled": True, "weekday": -1, "time": "04:15", "keep": 30, "keep_days": 0, "verify": "weekly", "log": True, "password": "", "old_password": "", "hint": ""}
-STATUS = {"last": "", "error": "", "tried": 0, "fails": 0}
+STATUS = {"last": "", "error": "", "tried": 0, "fails": 0, "due": "", "begun": 0}
 HOST = re.sub(r"[^A-Za-z0-9]+", "-", socket.gethostname().split(".")[0]).strip("-")[:40] or "server"
 NAME = re.compile(r"aerie-([A-Za-z0-9-]+)-(\d{8}-\d{6})\.tar\.gz\.enc")
 CIPHER = ["-aes-256-cbc", "-pbkdf2", "-iter", "600000", "-md", "sha256"]
@@ -44,6 +47,8 @@ LOCK, JOB_LOCK = threading.RLock(), threading.Lock()
 JOB: dict = {"running": False}
 STAGED: dict[str, dict] = {}
 PARTS = ("app", "dns", "web")
+PACKAGE = os.environ.get("AERIE_PACKAGE", "/opt/aerie/package")    # left there by install.sh
+EXTRA = re.compile(r"system\.txt|package/nsadmin-\d+\.\d+\.\d+\.tar\.gz")
 
 
 class RemoteError(ValueError):
@@ -102,8 +107,8 @@ def clean(d: dict, old: dict) -> dict:
         raise RemoteError("keep 1 to 1000 backups for at most 3650 days")
     pw = str(d.get("password") or "")
     if pw:
-        if not 12 <= len(pw) <= 200 or re.search(r"[\x00-\x1f\x7f]", pw):
-            raise RemoteError("the password of backups needs 12 to 200 characters on one line")
+        if not 10 <= len(pw) <= 200 or re.search(r"[\x00-\x1f\x7f]", pw):
+            raise RemoteError("the password of backups needs 10 to 200 characters on one line")
         try:
             same = old["password"] and dhcp.unseal(old["password"]) == pw
         except RouterError:                                      # sealed with another key, the new one simply replaces it
@@ -223,6 +228,19 @@ def workdir() -> str:
     return d
 
 
+def pack_application(p: str) -> bool:
+    """The installation package of the running version, so that a new server does not depend on a download."""
+    try:
+        with open(PACKAGE + "/aerie/__init__.py") as f:
+            if f'"{__version__}"' not in f.read():
+                return False
+        with tarfile.open(p, "w:gz") as t:
+            t.add(PACKAGE, folder(__version__))
+        return True
+    except OSError:
+        return False
+
+
 def build(d: str, s: dict, step=lambda *_: None) -> dict:
     """Creates the locked file with its two companions in the folder `d`."""
     pw = password(s)
@@ -256,11 +274,20 @@ def build(d: str, s: dict, step=lambda *_: None) -> dict:
                     pos += len(chunk)
             files.append({**f, "size": pos, "sha": sha_file(d + "/file")})
             add(d + "/file", "files" + f["path"])
+        extra = {}
+        with open(d + "/file", "w") as o:
+            o.write(found["system"])
+        extra["system.txt"] = sha_file(d + "/file")
+        add(d + "/file", "system.txt")
+        if pack_application(d + "/file"):
+            name = "package/" + package_name(__version__)
+            extra[name] = sha_file(d + "/file")
+            add(d + "/file", name)
         dhcp.seal("")                                            # creates the key when nothing has needed it yet
         add(d + "/database.jsonl.gz", "database.jsonl.gz")
         add(dhcp.KEY_FILE, "secret.key")
         m = {"format": 1, "app": "aerie", "version": __version__, "host": socket.gethostname(), "created": now.astimezone().isoformat(timespec="seconds"), "counts": counts,
-             "database": {"sha": sha_file(d + "/database.jsonl.gz"), "rows": rows}, "key_sha": sha_file(dhcp.KEY_FILE), "files": files, "skipped": found["skipped"]}
+             "database": {"sha": sha_file(d + "/database.jsonl.gz"), "rows": rows}, "key_sha": sha_file(dhcp.KEY_FILE), "files": files, "skipped": found["skipped"], "links": found["links"], "extra": extra, "site": site_name()}
         guide = restore_md(m, base + ".tar.gz.enc")
         for name, text in (("manifest.json", json.dumps(m, indent=1, ensure_ascii=False)), ("RESTORE.md", guide)):
             with open(d + "/file", "w") as o:
@@ -280,37 +307,85 @@ def build(d: str, s: dict, step=lambda *_: None) -> dict:
     return {"name": os.path.basename(out), "size": os.path.getsize(out), "sha": digest, "manifest": m, "files": [f"{base}-RESTORE.md", os.path.basename(out) + ".sha256", os.path.basename(out)]}
 
 
+def site_name() -> str:
+    """The name of the web, asked from its nginx site by the helper; the page is usually opened with it."""
+    try:
+        text = base64.b64decode(agent.call("backup_read", path=agent.WEB_FILES[1])["data"]).decode("utf-8", "replace")
+    except (agent.AgentError, OSError):
+        return ""
+    m = re.search(r"^\s*server_name\s+([A-Za-z0-9.-]+)", text, re.M)
+    return m[1] if m else ""
+
+
 def restore_md(m: dict, name: str) -> str:
     c, plain = m["counts"], name.removesuffix(".enc")
-    base = plain.removesuffix(".tar.gz")
+    base, v = plain.removesuffix(".tar.gz"), m["version"]
+    have = {f["path"] for f in m.get("files", [])}
+    host = f"HOST={m['site']} " if m.get("site") else ""
+    fw = [n for n in ("iptables", "ip6tables") if f"/etc/sysconfig/{n}" in have]
+    firewall = ("The old server used iptables. Look into the files first, they can name addresses and interfaces of the old server:\n\n```\ndnf -y install iptables-services\n" + "".join(f"cp files/etc/sysconfig/{n} /etc/sysconfig/\n" for n in fw)
+                + f"systemctl disable --now firewalld\nsystemctl enable --now {' '.join(fw)}\nsystemctl restart {' '.join(fw)}\n```" if fw else
+                "```\nfirewall-cmd --permanent --add-service=dns --add-service=http --add-service=https\nfirewall-cmd --reload\n```\n\nRules of your own are in `files/etc/firewalld` or `files/etc/nftables`.")
+    missing = "".join(f"\n- `{p}`" for p in m.get("skipped", []))
+    links = "".join(f"ln -sfn {shlex.quote(to)} {shlex.quote(p)}\n" for p, to in m.get("links", []))
+    links = f"The old server had these links in the configuration of DNS, create them again:\n\n```\n{links}```\n\n" if links else ""
+    package = any(k.startswith("package/") for k in m.get("extra", {"package/": ""}))
     return f"""# How to put this backup back
 
 - **Backup:** `{name}`
-- **Server:** `{m['host']}`, Aerie {m['version']}, created {m['created']}
-- **Holds:** {c['zones']} primary zones, {c['records']} records, {c['users']} users, {c['routers']} routers, all settings and history, the encryption key of stored passwords, the certificate of the web, the BIND configuration and all zone files
+- **Server:** `{m['host']}`, Aerie {v}, created {m['created']}
+- **Holds:** {c['zones']} primary zones, {c['records']} records, {c['users']} users, {c['routers']} routers
 
 You need the **password of the backups**. It is not in this file and nobody can open the backup without it.
 
-## The same server still works
+**In it:** the whole database of Aerie (users, settings, history, IP plan, routers, targets of backups), the key that opens stored passwords, the certificate of the web, the whole BIND configuration with all zones and keys, the installation package of Aerie, and the settings of the server (network, firewall, name resolution, cron, nginx, SSH service, system services) with the list of its packages.
 
-In the web open Settings, Backup, and choose **Restore**. The current state is saved first.
+**Not in it:** programs of the system, which are installed again, log files, private keys of the SSH service, and accounts of the system with their passwords.
+{f"{chr(10)}**These files could not be stored, copy them yourself:**{chr(10)}{missing}{chr(10)}" if missing else ""}
+## 1. The server still works
 
-## A new or empty server
+In the web open **Backups** and choose **Restore from a file**, or **Backups there** at the target where the backups are. The current state is saved first.
 
-1. Install AlmaLinux 9, BIND with any valid `/etc/named.conf`, and Aerie {m['version']} or newer from its package:
+## 2. A new server
+
+All commands run as root on AlmaLinux 9 or another Enterprise Linux 9.
+
+Copy the backup to an empty folder and open it. `openssl` asks for the password:
 
 ```
-tar xzf nsadmin-{m['version']}.tar.gz
-bash nsadmin-{m['version']}/install.sh
+sha256sum -c {name}.sha256
+openssl enc -d {' '.join(CIPHER)} -in {name} | tar xz
+cd {base}
 ```
 
-2. Copy the backup to the server and put it back. The command asks for the password, shows what the backup holds and asks once more:
+Give the server its name and network. Addresses, routes, disks, services and packages of the old server are listed in `system.txt`, its settings are in `files/etc`:
 
 ```
-aerie restore {name}
+hostnamectl set-hostname {m['host']}
+less system.txt
+ls files/etc/NetworkManager/system-connections files/etc/sysconfig
 ```
 
-3. Check the result:
+Install BIND and Aerie. {"The package is in the backup, only system packages and Python libraries are downloaded" if package else f"Download `{package_name(v)}` into the folder `package` first"}:
+
+```
+dnf -y install bind bind-utils tar
+systemctl enable --now named
+tar xzf package/{package_name(v)} -C /root
+{host}bash /root/{folder(v)}/install.sh
+```
+
+{links}Put the data back. The command asks for the password, shows what the backup holds and asks once more:
+
+```
+aerie restore ../{name}
+```
+
+Open the firewall.
+
+{firewall}
+
+Check the result:
 
 ```
 named-checkconf -z /etc/named.conf
@@ -318,32 +393,37 @@ systemctl status named aerie-web
 aerie status
 ```
 
-4. Sign in with the names and passwords from the time of the backup. A forgotten one is replaced with `aerie passwd NAME`.
+Sign in with the names and passwords from the time of the backup. A forgotten one is replaced with `aerie passwd NAME`.
 
-These files are in the backup for reference and are not put back, because they belong to one server: `/etc/aerie/aerie.toml`, `/etc/nginx/conf.d/aerie.conf`.
+## 3. Settings of the server
 
-## By hand, without Aerie
-
-DNS alone works without this application:
+They belong to one machine, so a restore never writes them. Compare them and take what you need, for example your own cron jobs, `chrony.conf`, `resolv.conf`, or changes of `aerie.toml` and of the nginx site:
 
 ```
-sha256sum -c {name}.sha256
-openssl enc -d {' '.join(CIPHER)} -in {name} -out {plain}
-tar xzf {plain}
-ls {base}/files/etc {base}/files/var/named
+diff -r files/etc /etc 2>/dev/null | less
 ```
 
-Copy the files to the same places, set the owner back (`chown -R root:named /etc/named* /var/named`), run `restorecon -R /etc/named* /var/named` and `named-checkconf -z`, and start `named`.
+## Only one part
+
+`aerie restore FILE --only app` puts back users, settings and history, `--only dns` BIND with its zones, `--only web` the certificate. It can be repeated.
+
+## DNS alone, without Aerie
+
+Copy `files/etc/named*`, `files/etc/rndc.key` and `files/var/named` to the same places, set the owner back (`chown -R root:named /etc/named* /var/named`), run `restorecon -R /etc/named* /var/named` and `named-checkconf -z`, and start `named`.
 Owners and modes of all files are in `manifest.json`. The database is in `database.jsonl.gz`, one JSON line per row.
+
+## What a restore does
+
+What is on the server is saved first, locked with the same password, into `{BEFORE}`, the last three are kept. BIND is stopped, the files are replaced and checked, and BIND starts. When it refuses them, the previous files come back.
 """
 
 
 def guide() -> dict:
-    now = datetime.now()
+    now, f = datetime.now(), agent.call("backup_files")
     with connect() as db:
         one = lambda q: db.one(q)["n"]
         c = {"zones": one("SELECT COUNT(*) n FROM zones WHERE type='master'"), "records": one("SELECT COUNT(*) n FROM records WHERE kind='record'"), "users": one("SELECT COUNT(*) n FROM users"), "routers": one("SELECT COUNT(*) n FROM routers")}
-    return {"text": restore_md({"host": socket.gethostname(), "version": __version__, "created": now.astimezone().isoformat(timespec="seconds"), "counts": c}, f"aerie-{HOST}-{now:%Y%m%d-%H%M%S}.tar.gz.enc")}
+    return {"text": restore_md({"host": socket.gethostname(), "version": __version__, "created": now.astimezone().isoformat(timespec="seconds"), "counts": c, "site": site_name(), **{k: f[k] for k in ("files", "skipped", "links")}}, f"aerie-{HOST}-{now:%Y%m%d-%H%M%S}.tar.gz.enc")}
 
 
 # ---------------------------------------------------------------------- sending
@@ -421,7 +501,7 @@ def run(step, by: str = "", ip: str = "") -> dict:
     r = {"at": int(began), "by": by, "ok": False, "targets": []}
     try:
         b = build(d, s, step)
-        r |= {"name": b["name"], "size": b["size"]}
+        r |= {"name": b["name"], "size": b["size"], "skipped": b["manifest"]["skipped"]}
         for i, t in enumerate(l):
             step("send", t["name"], i + 1, len(l))
             r["targets"].append(send(t, d, b, s))
@@ -452,7 +532,7 @@ def unpack(src: str, dst: str) -> dict:
                 if not m.isreg() or m.name.startswith("/") or parts[0] != top or any(p in ("", ".", "..") for p in parts) or "\\" in m.name or "\0" in m.name or m.name in names:
                     raise RemoteError("the backup contains something that does not belong there, it was not used")
                 rel = "/".join(parts[1:])
-                if rel not in ("manifest.json", "RESTORE.md", "secret.key", "database.jsonl.gz") and not rel.startswith("files/"):
+                if rel not in ("manifest.json", "RESTORE.md", "secret.key", "database.jsonl.gz") and not rel.startswith("files/") and not EXTRA.fullmatch(rel):
                     raise RemoteError("the backup contains something that does not belong there, it was not used")
                 total += m.size
                 if total > MAX_FILE:
@@ -467,10 +547,10 @@ def unpack(src: str, dst: str) -> dict:
             man = json.load(f)
         if man["app"] != "aerie" or man["format"] != 1:
             raise RemoteError("this is not a backup of Aerie")
-        for p, want in [("database.jsonl.gz", man["database"]["sha"]), ("secret.key", man["key_sha"]), *[("files" + f["path"], f["sha"]) for f in man["files"]]]:
+        for p, want in [("database.jsonl.gz", man["database"]["sha"]), ("secret.key", man["key_sha"]), *man.get("extra", {}).items(), *[("files" + f["path"], f["sha"]) for f in man["files"]]]:
             if sha_file(f"{dst}/{p}") != want:
                 raise RemoteError("the backup is damaged, a file does not match its checksum")
-        if len(names) != len(man["files"]) + 4:
+        if len(names) != len(man["files"]) + len(man.get("extra", {})) + 4:
             raise RemoteError("the backup contains something that does not belong there, it was not used")
         number(man["version"])
         return man
@@ -495,9 +575,9 @@ def read_db(path: str):
                 yield table, cols, [base64.b64decode(v["b"]) if isinstance(v, dict) else v for v in o]
 
 
-def check_db(d: str, man: dict) -> tuple[bool, bool]:
-    """Reads the whole database of the backup. Returns whether it has an administrator and whether the key opens the stored passwords."""
-    rows, admin, opens = {}, False, True
+def check_db(d: str, man: dict, count: bool = True) -> dict:
+    """Reads the whole database of the backup: does it have an administrator, does the key open the stored passwords, which primary zones are in which files."""
+    rows, admin, opens, sealed_n, zones, paths = {}, 0, True, 0, [], {}
     with open(d + "/secret.key", "rb") as f:
         key = Fernet(f.read())
     for table, cols, row in read_db(d + "/database.jsonl.gz"):
@@ -507,16 +587,50 @@ def check_db(d: str, man: dict) -> tuple[bool, bool]:
         rows[table] += 1
         r = dict(zip(cols, row, strict=True))
         if table == "users" and r["role"] == "admin" and r["active"]:
-            admin = True
+            admin += 1
+        if table == "files":
+            paths[r["id"]] = r["path"]
+        if table == "zones" and r["type"] == "master" and r["file_id"]:
+            zones.append((r["name"], r["klass"], r["file_id"]))
         sealed = [r["secret"]] if table == "routers" else re.findall(r"gAAAAA[A-Za-z0-9_=-]+", r["v"]) if table == "settings" and r["k"].startswith("rbackup") else []
         for x in filter(None, sealed):
+            sealed_n += 1
             try:
                 key.decrypt(x.encode())
             except InvalidToken:
                 opens = False
-    if rows != man["database"]["rows"]:
+    same = rows == man["database"]["rows"]
+    if count and not same:
         raise RemoteError("the database in the backup is not complete")
-    return admin, opens
+    return {"admin": admin, "opens": opens, "sealed": sealed_n, "same": same, "tables": len(rows), "rows": sum(rows.values()), "zones": [(n, k, paths[f]) for n, k, f in zones if f in paths]}
+
+
+def check_zones(d: str, zones: list) -> int:
+    """BIND reads every primary zone from the files of the backup."""
+    n = 0
+    for name, klass, path in zones:
+        p = f"{d}/files{path}"
+        if not os.path.isfile(p):
+            raise RemoteError(f"this zone is not in the backup: {name}")
+        with open(p, "rb") as f:
+            if b"\0" in f.read(64) or name.startswith("-"):      # a compiled zone, BIND checks it when it starts
+                continue
+        r = subprocess.run([cfg.checkzone, "-q", "-c", klass, "-i", "none", "-k", "ignore", "-n", "ignore", "-m", "ignore", "-r", "ignore", "-M", "ignore", "-S", "ignore", "-w", os.path.dirname(p), name, p],
+                           capture_output=True, text=True, timeout=300)
+        if r.returncode:
+            raise RemoteError(f"BIND cannot read this zone: {name}")
+        n += 1
+    return n
+
+
+def check_config(d: str) -> None:
+    try:
+        with open(d + "/files/etc/aerie/aerie.toml", "rb") as f:
+            tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        raise RemoteError("the configuration of Aerie in the backup cannot be read") from None
+    if not os.path.isfile(f"{d}/files{cfg.named_conf}"):
+        raise RemoteError("the configuration of BIND is not in the backup")
 
 
 def passwords(extra: str = "") -> list[str]:
@@ -564,6 +678,27 @@ def listing(t: dict) -> list[dict]:
         tr.close()
 
 
+def erase(t: dict, name: str) -> None:
+    """Deletes one stored backup with its two companions."""
+    if not NAME.fullmatch(name):
+        raise RemoteError("backup not found")
+    tr = targets.transport(t)
+    try:
+        tr.open()
+        there = {f["name"] for f in tr.list()}
+        if name not in there:
+            raise RemoteError("backup not found")
+        for f in (name, name + ".sha256", name.removesuffix(".tar.gz.enc") + "-RESTORE.md"):
+            if f in there:
+                tr.delete(f)
+    except RemoteError:
+        raise
+    except Exception as e:                                       # noqa: BLE001
+        raise RemoteError(targets.reason(e)) from None
+    finally:
+        tr.close()
+
+
 def verify(step, tid: str = "", name: str = "", by: str = "", ip: str = "") -> dict:
     """Reads a backup back and goes through everything a restore needs, without changing anything."""
     with connect() as db:
@@ -599,16 +734,27 @@ def verify(step, tid: str = "", name: str = "", by: str = "", ip: str = "") -> d
         man = unpack(d + "/plain", d + "/x")
         done("files", str(len(man["files"])))
         at = "database"
-        admin, opens = check_db(d + "/x", man)
-        done("database", str(sum(man["database"]["rows"].values())))
+        c = check_db(d + "/x", man, False)
+        done("database", f"{c['tables']} / {c['rows']}")
+        at = "rows"
+        if not c["same"]:
+            raise RemoteError("the database in the backup is not complete")
+        done("rows")
         at = "admin"
-        if not admin:
+        if not c["admin"]:
             raise RemoteError("no active administrator is in the backup")
-        done("admin", str(man["counts"]["users"]))
+        done("admin", str(c["admin"]))
         at = "key"
-        if not opens:
+        if not c["opens"]:
             raise RemoteError("the key in the backup does not open the stored passwords")
-        done("key")
+        done("key", str(c["sealed"]))
+        at = "config"
+        check_config(d + "/x")
+        done("config")
+        at = "zones"
+        done("zones", str(check_zones(d + "/x", c["zones"])))
+        if any(k.startswith("package/") for k in man.get("extra", {})):
+            done("package", man["version"])
         r |= {"ok": True, "created": man["created"]}
     except Exception as e:                                       # noqa: BLE001
         r["error"] = str(e) if isinstance(e, RemoteError) else targets.reason(e)
@@ -621,13 +767,12 @@ def verify(step, tid: str = "", name: str = "", by: str = "", ip: str = "") -> d
 
 
 def verify_sent(r: dict, by: str = "", ip: str = "") -> dict:
-    """The test of a backup that was just sent, when the settings ask for it. Once a week concerns only the schedule."""
+    """The test of a backup that was just sent, when the settings ask for one after every backup. The weekly one is started by the schedule."""
     with connect() as db:
-        s, l, tried = get(db, "rbackup", DEFAULT), load_targets(db), get(db, "rbackup_verified", {"l": []})["l"]
-    week = any(v["ok"] and not v.get("by") and time.time() - v["at"] < 6.5 * 86400 for v in tried)
+        s, l = get(db, "rbackup", DEFAULT), load_targets(db)
     got = {x["id"] for x in r["targets"] if x["ok"]}
     t = next((t for t in l if t["id"] in got), None)
-    if t and (s["verify"] == "after" or s["verify"] == "weekly" and not by and not week):
+    if t and s["verify"] == "after":
         JOB.update(kind="verify", of=len(STEPS["verify"]))
         r["verified"] = verify(lambda k, what="", *_: JOB.update(step=k, n=STEPS["verify"].index(k), what=what), t["id"], r["name"], by, ip)
     return r
@@ -667,10 +812,10 @@ def _inspect(step, sid: str, tid: str, name: str, pw: str) -> dict:
     shutil.rmtree(d + "/x", ignore_errors=True)
     man = unpack(d + "/plain", d + "/x")
     os.unlink(d + "/plain")
-    admin, opens = check_db(d + "/x", man)
+    c = check_db(d + "/x", man)
     STAGED[sid] |= {"man": man, "name": name, "at": time.time()}
-    return {"id": sid, "name": name, "admin": admin, "opens": opens, "newer": number(man["version"]) > number(__version__), "query_log": "qlog" in man["database"]["rows"], **{k: man[k] for k in ("version", "host", "created", "counts")},
-            "files": {k: sum(f["kind"] == k for f in man["files"]) for k in ("dns", "web")}}
+    return {"id": sid, "name": name, "admin": bool(c["admin"]), "opens": c["opens"], "skipped": man.get("skipped", []), "newer": number(man["version"]) > number(__version__), "query_log": "qlog" in man["database"]["rows"], **{k: man[k] for k in ("version", "host", "created", "counts")},
+            "files": {k: sum(f["kind"] == k for f in man["files"]) for k in ("dns", "web", "system")}}
 
 
 def drop(sid: str) -> None:
@@ -780,7 +925,7 @@ def restore(step, sid: str, parts: list[str], by: str, ip: str = "") -> dict:
         raise RemoteError("choose what to put back")
     if number(man["version"]) > number(__version__):
         raise RemoteError("the backup was made by a newer version, update this application first")
-    if "app" in parts and not check_db(x, man)[0]:
+    if "app" in parts and not check_db(x, man)["admin"]:
         raise RemoteError("no active administrator is in the backup")
     with connect() as db:
         s = get(db, "rbackup", DEFAULT)
@@ -897,30 +1042,54 @@ def following(s: dict, now: datetime) -> str | None:
     return (due(s, now) + timedelta(days=7 if s["weekday"] >= 0 else 1)).astimezone().isoformat(timespec="seconds") if s["enabled"] else None
 
 
+def problem(runs: list, tried: list) -> bool:
+    """The last backup or the last test went wrong; the menu shows it."""
+    return bool(runs and not runs[0]["ok"] or tried and not tried[0]["ok"])
+
+
+def trouble(db: DB) -> bool:
+    return problem(get(db, "rbackup_runs", {"l": []})["l"], get(db, "rbackup_verified", {"l": []})["l"])
+
+
 def view() -> dict:
     with connect() as db:
         s, st, l = get(db, "rbackup", DEFAULT), get(db, "rbackup_state", STATUS), load_targets(db)
         runs, tried = get(db, "rbackup_runs", {"l": []})["l"], get(db, "rbackup_verified", {"l": []})["l"]
     on = [t for t in l if t["enabled"]]
     return {"settings": {k: v for k, v in s.items() if k not in ("password", "old_password")} | {"locked": bool(s["password"])}, "targets": [targets.public(t) for t in l], "runs": runs, "verified": tried, "host": HOST,
-            "next": following(s, datetime.now()) if on and s["password"] else None, "fails": st["fails"], "job": job(), "tools": {t: bool(shutil.which(t)) for t in targets.TOOLS}, "local": targets.LOCAL}
+            "next": following(s, datetime.now()) if on and s["password"] else None, "fails": st["fails"], "problem": problem(runs, tried), "now": datetime.now().strftime("%H:%M"), "zone": time.strftime("%Z"), "before": BEFORE, "ports": targets.PORTS, "job": job(), "tools": {t: bool(shutil.which(t)) for t in targets.TOOLS}, "local": targets.LOCAL}
 
 
 def tick(now: datetime | None = None) -> bool:
-    """Runs a due backup. A failed one is repeated after an hour, at most three times; one interrupted by a restart runs again."""
+    """Starts a due backup, or the weekly test. A failed backup is repeated after an hour and one interrupted by a restart runs again, both at most three times."""
     now = now or datetime.now()
     with connect() as db:
         s, st, l = get(db, "rbackup", DEFAULT), get(db, "rbackup_state", STATUS), load_targets(db)
+        runs, tried = get(db, "rbackup_runs", {"l": []})["l"], get(db, "rbackup_verified", {"l": []})["l"]
     if not s["enabled"] or not s["password"] or not any(t["enabled"] for t in l) or JOB["running"]:
         return False
-    if st["last"] >= due(s, now).isoformat() or st["fails"] and time.time() - st["tried"] < 3600:
+    plan = due(s, now).isoformat()
+    if st["last"] >= plan:
+        if s["verify"] != "weekly" or not any(r["ok"] for r in runs) or tried and time.time() - tried[0]["at"] < 7 * 86400 - 3600 or updating():
+            return False
+        start("verify", verify)
+        return True
+    if st["fails"] and time.time() - st["tried"] < 3600 or updating():
         return False
+    begun = st["begun"] if st["due"] == plan else 0
+    if begun - st["fails"] >= 3:                                 # it ends with the whole service every time, for example for lack of memory
+        with connect() as db:
+            put(db, "rbackup_state", {**STATUS, "last": now.isoformat(), "error": "the backup was interrupted three times"})
+        note("rbackup_runs", {"at": int(time.time()), "by": "", "ok": False, "targets": [], "error": "the backup was interrupted three times", "secs": 0}, 60)
+        return False
+    with connect() as db:
+        put(db, "rbackup_state", {**st, "due": plan, "begun": begun + 1})
 
     def work(step):
         r = run(step)
         fails = 0 if r["ok"] else st["fails"] + 1
         with connect() as db:
-            put(db, "rbackup_state", {"last": now.isoformat() if r["ok"] or fails > 3 else st["last"], "error": r["error"], "tried": time.time(), "fails": 0 if fails > 3 else fails})
+            put(db, "rbackup_state", {"last": now.isoformat() if r["ok"] or fails > 3 else st["last"], "error": r["error"], "tried": time.time(), "fails": 0 if fails > 3 else fails, "due": plan, "begun": begun + 1})
         return verify_sent(r)
     start("backup", work)
     return True

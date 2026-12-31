@@ -1,5 +1,4 @@
 import { LookSettings } from "./looks.js";
-import { Remote } from "./remote.js";
 import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, Pick, Chips, Area, Sel, Check, Seg, Tabs, Layer, Empty, Note, Code, State, Diff, Load, useApi, toast, fail, confirm, copy, download, pickFile } from "./ui.js";
 import { t, tn, lang, dt, ago, nf } from "./i18n.js";
 import { AddressGrid, Legend, NetGrid, NetGrid6, Map6, net6 } from "./map.js";
@@ -258,7 +257,7 @@ export function History({ path, open }) {
 
 // -------------------------------------------------------------------- account
 export function Admin({ q }) {
-  const tab = q.tab || "account"; return html`<div class="head"><div><h1>${t("Settings")}</h1></div></div><${Tabs} v=${tab} set=${k => go("/settings?tab=" + k, true)} tabs=${[["account", t("My account")], can("admin") && ["ipam", t("IP plan")], can("admin") && ["users", t("Users")], can("admin") && ["mikrotik", "MikroTik"], can("admin") && ["scan", t("Scan")], can("admin") && ["backup", t("Backup")], can("admin") && ["update", html`${t("Updates")}${S.me.update ? html` <span class="dotnew">1</span>` : null}`], can("admin") && ["audit", t("Activity")]]}/>${tab === "users" || tab === "audit" ? html`<${Users} audit=${tab === "audit"}/>` : tab === "mikrotik" ? html`<${Mikrotik}/>` : tab === "scan" ? html`<${ScanSettings}/>` : tab === "backup" ? html`<${Backup}/>` : tab === "ipam" && can("admin") ? html`<${LookSettings}/>` : tab === "update" ? html`<${Update}/>` : html`<${Account}/>`}`;
+  const tab = q.tab || "account"; return html`<div class="head"><div><h1>${t("Settings")}</h1></div></div><${Tabs} v=${tab} set=${k => go("/settings?tab=" + k, true)} tabs=${[["account", t("My account")], can("admin") && ["ipam", t("IP plan")], can("admin") && ["users", t("Users")], can("admin") && ["mikrotik", "MikroTik"], can("admin") && ["scan", t("Scan")], can("admin") && ["backup", t("Copies of DNS files")], can("admin") && ["update", html`${t("Updates")}${S.me.update ? html` <span class="dotnew">1</span>` : null}`], can("admin") && ["audit", t("Activity")]]}/>${tab === "users" || tab === "audit" ? html`<${Users} audit=${tab === "audit"}/>` : tab === "mikrotik" ? html`<${Mikrotik}/>` : tab === "scan" ? html`<${ScanSettings}/>` : tab === "backup" ? html`<${Backup}/>` : tab === "ipam" && can("admin") ? html`<${LookSettings}/>` : tab === "update" ? html`<${Update}/>` : html`<${Account}/>`}`;
 }
 function Account() {
   const [o, so] = useState(""), [p, sp] = useState(""), [p2, s2] = useState(""); const go1 = async e => { e.preventDefault(); try { await api("/me", { old: o, password: p }); toast(t("Password changed. Other sessions were signed out.")); so(""); sp(""); s2(""); } catch (x) { fail(x); } };
@@ -272,10 +271,7 @@ function Users({ audit }) {
     ${nw && html`<${Layer} title=${nw.id ? t("New password for {x}", { x: nw.name }) : t("New user")} width=${440} close=${() => sn(null)} foot=${html`<span class="grow"></span><${Btn} onClick=${() => sn(null)}>${t("Cancel")}</${Btn}><${Btn} kind="primary" disabled=${nw.password.length < 10 || !nw.name} onClick=${async () => await save(nw.id, nw.id ? { password: nw.password } : nw) && sn(null)}>${t("Save")}</${Btn}>`}>${!nw.id && html`<${Field} label=${t("Name")}><${In} v=${nw.name} set=${x => sn({ ...nw, name: x })}/></${Field}><${Field} label=${t("Role")}><${Sel} v=${nw.role} set=${x => sn({ ...nw, role: x })} opts=${Object.entries(ROLE())}/></${Field}>`}<${Field} label=${t("Password")} hint=${t("At least 10 characters.")}><input class="in" type="password" autocomplete="new-password" value=${nw.password} onInput=${e => sn({ ...nw, password: e.target.value })}/></${Field}></${Layer}>`}`}</${State}>`;
 }
 const DAYS = () => [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(lang(), { weekday: "long" }));
-function Backup() {
-  const [w, sw] = useState("all");
-  return html`<${Seg} v=${w} set=${sw} label=${t("Backup")} opts=${[["all", t("Whole application and DNS")], ["dns", t("DNS files on this server")]]}/><p class="dim" style="max-width:72ch;margin-top:-.6rem">${w === "all" ? t("One locked file with the database, settings, keys, BIND configuration and all zones. It can be restored on an empty server.") : t("Quick copies of zones and BIND configuration on this server, useful after a wrong change.")}</p>${w === "all" ? html`<${Remote}/>` : html`<${DnsBackup}/>`}`;
-}
+const Backup = () => html`<${Note} icon="database"><p>${t("Quick copies of zones and BIND configuration on this server, useful after a wrong change. Backups of everything, sent to other servers, are on their own page.")}</p><div><a class="btn s" href="/backups">${t("Backups")}</a></div></${Note}><${DnsBackup}/>`;
 function DnsBackup() {
   const s = useApi(() => api("/backups")), [ed, se] = useState(false), [b, sb] = useState(false);
   const restore = (request, title) => openReview({ title, url: "/backup", request, done: refresh });

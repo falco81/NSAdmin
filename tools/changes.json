@@ -1,4 +1,22 @@
 {
+  "1.12.0": {
+    "en": [
+      "Backups have their own page: state, schedule, places, tried and sent backups together. The menu shows a mark when the last backup or its test failed.",
+      "A backup now holds everything for a new server: also settings of the server (network, firewall, cron, nginx), the installation package of Aerie and a list of packages. Zone files that were marked as executable were left out before, now they are in it.",
+      "Try reads the file back, and shows the key or the certificate of a new server so that it can be trusted at once. Stored backups can be deleted from the web.",
+      "The test of a backup also checks that BIND can read every zone, and the weekly test runs even when backups are made by hand.",
+      "The guide for restoring describes a new server step by step.",
+      "The first installation works on a server with IPv6 turned off."
+    ],
+    "cs": [
+      "Zálohy mají vlastní stránku: stav, plán, úložiště, vyzkoušené i odeslané zálohy pohromadě. Když se poslední záloha nebo její zkouška nepovede, uvidíte značku v menu.",
+      "V záloze je teď všechno pro nový server: i nastavení serveru (síť, firewall, cron, nginx), instalační balíček Aerie a seznam balíčků. Soubory zón označené jako spustitelné dřív chyběly, teď v ní jsou.",
+      "Vyzkoušet soubor také přečte zpátky a u nového serveru rovnou ukáže klíč nebo certifikát k potvrzení. Uložené zálohy jde z webu mazat.",
+      "Zkouška zálohy ověří i to, že BIND načte každou zónu, a týdenní zkouška běží i u záloh dělaných ručně.",
+      "Návod na obnovu popisuje nový server krok za krokem.",
+      "První instalace funguje i na serveru s vypnutým IPv6."
+    ]
+  },
   "1.11.2": {
     "en": [
       "The name offered for a device is no longer cut at a dot that belongs to the name: Switch-2.5G-8 is offered as Switch-2-5G-8. A domain is still left out"

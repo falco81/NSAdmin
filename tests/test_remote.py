@@ -47,10 +47,10 @@ for bad in ({"host": "-oProxyCommand=id"}, {"host": "a b"}, {"user": "-l"}, {"pa
 ok("nothing mounted", refused(lambda: targets.transport({"kind": "folder", "path": tmp + "/none"}).open(), "mounted") or os.path.ismount("/tmp"))
 agent.call = lambda op, **a: os.makedirs(a["path"], exist_ok=True)
 r = targets.test({"kind": "local", "path": tmp + "/store"})
-ok("folder", r["ok"] and r["steps"] == ["open", "write", "list", "delete"] and os.listdir(tmp + "/store") == [])
+ok("folder", r["ok"] and r["steps"] == ["open", "write", "list", "read", "delete"] and os.listdir(tmp + "/store") == [])
 for p in ("/etc/x", "/var/named/x", "/srv", "/usr/share/x", "/srv/../etc/x", "relative/x"):
     ok(f"folder {p} refused", refused(lambda: agent.op_folder({"path": p})))
-for p, k in (("/etc/named.conf", "dns"), ("/var/named/x.zone", "dns"), ("/etc/aerie/tls/privkey.pem", "web"), ("/etc/shadow", ""), ("/etc/aerie/tls/../x", ""), ("/var/named/../../etc/shadow", ""), ("/etc/aerie/original/x", ""), ("/var/named/data/named.run", "")):
+for p, k in (("/etc/named.conf", "dns"), ("/var/named/x.zone", "dns"), ("/etc/aerie/tls/privkey.pem", "web"), ("/etc/shadow", ""), ("/etc/aerie/tls/../x", ""), ("/var/named/../../etc/shadow", ""), ("/etc/aerie/original/x", "system"), ("/etc/nginx/nginx.conf", "system"), ("/etc/firewalld/zones/public.xml", "system"), ("/etc/cron.d/../shadow", ""), ("/etc/ssh/ssh_host_ed25519_key", ""), ("/etc/sudoers", ""), ("/var/named/data/named.run", "")):
     ok(f"in a backup: {p}", agent.backup_kind(p) == k)
 
 # --- lock
@@ -89,6 +89,16 @@ for i, (what, a) in enumerate({
     "changed file": dict(change=lambda m: m["files"][0].update(sha="0" * 64)), "other application": dict(change=lambda m: m.update(app="x")), "newer format": dict(change=lambda m: m.update(format=2)), "manifest without parts": dict(change=lambda m: m.pop("files"))}.items(), 1):
     ok("refused: " + what, refused(lambda: remote.unpack(archive(**a), f"{tmp}/o{i}")))
 ok("nothing outside", not os.path.exists("/etc/x"))
+pack = "package/nsadmin-1.2.3.tar.gz"
+ex = lambda b: lambda m: m.update(extra={"system.txt": sha(b"info"), pack: sha(b)})
+both = [("system.txt", b"info", None), (pack, b"package", None)]
+ok("system and package", remote.unpack(archive(ex(b"package"), both), f"{tmp}/e1")["extra"] and os.path.isfile(f"{tmp}/e1/{pack}"))
+ok("refused: changed package", refused(lambda: remote.unpack(archive(ex(b"other"), both), f"{tmp}/e2")))
+ok("refused: package missing", refused(lambda: remote.unpack(archive(ex(b"package"), both[:1]), f"{tmp}/e3")))
+ok("refused: package not in the manifest", refused(lambda: remote.unpack(archive(extra=both), f"{tmp}/e4")))
+ok("settings of the server are never restored", "system" not in agent.RESTORED and agent.backup_kind("/etc/hosts") == "system")
+g = remote.restore_md({"counts": dict(zones=1, records=1, users=1, routers=0), "version": "1.2.3", "host": "h", "created": "c", "site": "ns.example.net", "files": [{"path": "/etc/sysconfig/iptables"}], "skipped": ["/etc/big"], "links": [["/var/named/a b", "/srv/x"]]}, "aerie-h-20260101-000000.tar.gz.enc")
+ok("guide", all(x in g for x in ("HOST=ns.example.net bash /root/nsadmin-1.2.3/install.sh", "- `/etc/big`", "ln -sfn /srv/x '/var/named/a b'", "systemctl enable --now iptables\n")))
 
 # --- schedule of updates
 ok("schedule", updates.clean({"enabled": 1, "weekday": "0", "time": "06:40"}) == {"enabled": True, "weekday": 0, "time": "06:40"})
