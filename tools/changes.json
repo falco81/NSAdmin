@@ -1,4 +1,16 @@
 {
+  "1.13.0": {
+    "en": [
+      "A record can be deleted right in its editor.",
+      "Deleting asks about related records: reverse records, other records of the same name, its service records, and records that point to a name that will not exist any more. Each one has a check box, reverse records are selected in advance.",
+      "The same question comes when a record is deleted in the list, also for several selected records at once."
+    ],
+    "cs": [
+      "Záznam jde smazat přímo v jeho úpravách.",
+      "Při mazání se aplikace zeptá na související záznamy: reverzní, další stejného jména, jeho služební a ty, které ukazují na jméno, jež přestane existovat. Každý má zaškrtávátko, reverzní jsou vybrané předem.",
+      "Stejně se zeptá i při mazání v seznamu záznamů, a to i u více vybraných najednou."
+    ]
+  },
   "1.12.0": {
     "en": [
       "Backups have their own page: state, schedule, places, tried and sent backups together. The menu shows a mark when the last backup or its test failed.",

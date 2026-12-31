@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, conffile, core, dhcp, ipam, qlog, release, remote, routeros, scan, targets, tools, updates
+from . import __version__, agent, backup as backups, conffile, core, dhcp, ipam, qlog, release, related, remote, routeros, scan, targets, tools, updates
 from .config import cfg
 from .store import connect, version_text
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
@@ -495,6 +495,20 @@ def address(req):
     if lease:
         out["lease"] = {k: lease[k] for k in ("host", "comment", "static", "active", "expires", "server", "mac")}
     return out
+
+
+@api("editor", body=True)
+def related_records(req, d):
+    """What else belongs to records that are going to be deleted. Nothing is changed here."""
+    items = [{"id": int(i["id"]) if i.get("id") else None, "zone": str(i["zone"]), "fqdn": str(i["fqdn"]), "rtype": str(i["rtype"]), "rdata": str(i["rdata"])} for i in d["items"][:5000]]
+    with connect() as db:
+        rows = db.q("SELECT r.id, r.name, r.fqdn, r.rtype, r.rdata, r.comment, z.id zone_id, z.name zone FROM records r JOIN zones z ON z.file_id=r.file_id JOIN files f ON f.id=z.file_id "
+                    "JOIN files c ON c.id=z.conf_file_id WHERE r.kind='record' AND z.type='master' AND f.writable=1 AND c.path NOT LIKE %s ORDER BY z.pos, r.pos", BUILTIN)
+    for r in rows:
+        z = dotted(r["zone"])
+        r["fqdn"] = full = core.shown(r["name"], r["fqdn"], r["zone"])
+        r["name"] = "@" if full.lower() == z.lower() else full[:-len(z) - 1] if full.lower().endswith("." + z.lower()) else full
+    return {"records": related.find(rows, items)}
 
 
 @api()
@@ -1465,7 +1479,7 @@ async def lifespan(_):
 app = Starlette(lifespan=lifespan, routes=[
     R("/login", login, "POST"), R("/logout", logout, "POST"), R("/me", me), R("/me", me_save, "POST"),
     R("/users", users), R("/users", user_save, "POST"), R("/users/{id:int}", user_save, "POST"),
-    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
+    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/related", related_records, "POST"), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),

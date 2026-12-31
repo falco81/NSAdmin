@@ -5,6 +5,7 @@ import { AddressGrid, Legend, NetGrid, NetGrid6, Map6, net6 } from "./map.js";
 import { openHost, S, api, set, go, can, ops, stage, unstage, refresh, draftCount, clearDraft, draftRequest, zoneOf, relName, checkDrift } from "./state.js";
 import { FAMILIES, family, RR, rrInfo } from "./rr.js";
 import { openEditor } from "./editor.js";
+import { askDelete } from "./remove.js";
 import { openReview } from "./review.js";
 import { Mikrotik } from "./dhcp.js";
 import { Update } from "./update.js";
@@ -131,7 +132,7 @@ function Records({ z }) {
   if (sort) { const k = { name: r => rev ? r.dispName.split(".").reverse().map(x => x.padStart(3, "0")).join() : r.dispName.toLowerCase(), type: r => r.rtype, val: r => /^\d+(\.\d+){3}$/.test(r.rdata) ? r.rdata.split(".").map(x => x.padStart(3, "0")).join() : r.rdata.toLowerCase() }[sort[0]]; rows = rows.slice().sort((a, b) => (k(a) > k(b) ? 1 : k(a) < k(b) ? -1 : 0) * sort[1]); }
   const Th = (k, l) => html`<th aria-sort=${sort?.[0] === k ? sort[1] > 0 ? "ascending" : "descending" : "none"}><button type="button" onClick=${() => ss(o => o?.[0] !== k ? [k, 1] : o[1] > 0 ? [k, -1] : null)}>${l} ${sort?.[0] === k ? sort[1] > 0 ? "↑" : "↓" : ""}</button></th>`;
   const rk = r => r.key || r.id, chosen = recs.filter(r => sel.includes(rk(r)) && r.rtype !== "SOA");
-  const rm = l => { l.forEach(r => stage(z.id, { op: "delete", id: r.id, key: r.key })); sl([]); };
+  const rm = l => askDelete(z, l.filter(r => r.state !== "del"), () => sl([]));
   const [bulk, sb] = useState(false);
   let blank = false;
   return html`<div class="panel"><div class="filters"><${In} v=${f} set=${sf} placeholder=${rev ? t("Filter by address or name") : t("Filter by name, value or comment")} aria-label=${t("Filter")}/><div class="row wrap grow" style="gap:.2rem">${Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<button type="button" class="pick" aria-pressed=${String(ty.includes(k))} onClick=${() => st(ty.includes(k) ? ty.filter(x => x !== k) : [...ty, k])}><${Type} v=${k}/><span class="num">${n}</span></button>`)}</div>

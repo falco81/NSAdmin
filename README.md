@@ -236,6 +236,7 @@ python3.14 -m venv .venv
 .venv/bin/python tests/test_backup.py
 .venv/bin/python tests/test_remote.py
 .venv/bin/python tests/test_ipam.py
+.venv/bin/python tests/test_related.py
 .venv/bin/python tests/test_release.py
 .venv/bin/python tools/check_i18n.py
 ```

@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo, Ico, Btn, Type, Field, In, Pick, Ar
 import { t, lang } from "./i18n.js";
 import { S, api, set, stage, zoneOf, relName, openHost } from "./state.js";
 import { useAddress, withDraft, ptrAdd, ptrTo } from "./host.js";
+import { askDelete } from "./remove.js";
 import { labelOf, whois, stable6, norm6 } from "./network.js";
 import { RR, FAMILIES, rrInfo, parseRdata, buildRdata, validate, defaults, fixHost, quote, unquote, ip6 } from "./rr.js";
 
@@ -240,7 +241,7 @@ export function Editor({ e, close }) {
     if (C && C.reverse && !synced && takePtr) { if (edit && lead && nip === oip) stage(...ptrTo(lead, fq)); else { if (edit && lead) stage(lead.zone_id, { op: "delete", id: lead.id, key: lead.key }); ptrAdd(nip, fq).forEach(([z, o]) => stage(z, o)); } }
     if (again) { toast(t("Record added to the draft")); sv(defaults(type)); sn(""); sc(""); str(false); sm([]); sps(null); } else close();
   };
-  return html`<${Layer} kind="drawer" title=${edit ? t("Edit record") : t("New record")} close=${close} foot=${html`<span class="grow small">${t("Nothing changes until you publish.")}</span>${!edit && html`<${Btn} cls="hide-s" onClick=${() => submit(true)}>${t("Add and continue")}</${Btn}>`}<${Btn} kind="primary" onClick=${() => submit(false)}>${edit ? t("Save to draft") : t("Add to draft")}</${Btn}>`}>
+  return html`<${Layer} kind="drawer" title=${edit ? t("Edit record") : t("New record")} close=${close} foot=${html`${edit && rec.rtype !== "SOA" ? html`<${Btn} kind="danger" icon="trash-2" onClick=${() => askDelete(zone, [rec], close)}>${t("Delete")}</${Btn}>` : null}<span class="grow small">${t("Nothing changes until you publish.")}</span>${!edit && html`<${Btn} cls="hide-s" onClick=${() => submit(true)}>${t("Add and continue")}</${Btn}>`}<${Btn} kind="primary" onClick=${() => submit(false)}>${edit ? t("Save to draft") : t("Add to draft")}</${Btn}>`}>
     <div class="row between wrap"><div class="row"><${Type} v=${type}/><span class="dim">${L(info)}</span></div>${type !== "SOA" && html`<${Btn} kind="quiet" cls="s" onClick=${() => { sty(""); }}>${t("Change type")}</${Btn}>`}</div>
     ${!e.zone && !edit && html`<${Field} label=${t("Zone")}><${Sel} v=${zid} set=${x => szid(+x)} opts=${zones.map(z => [z.id, z.name])}/></${Field}>`}
     ${type !== "SOA" && html`<${Field} label=${t("Name")} hint=${html`${t("Full name")}: <span class="mono">${fq}</span>`} error=${nmErr}><${In} mono v=${name} set=${sn} placeholder="@" data-focus=${!e.name && !edit ? "1" : undefined}/></${Field}>`}

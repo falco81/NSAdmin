@@ -1,4 +1,4 @@
 import warnings
 
 warnings.filterwarnings("ignore", message="DSA is deprecated")
-__version__ = "1.12.0"
+__version__ = "1.13.0"

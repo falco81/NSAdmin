@@ -390,3 +390,8 @@ button.bl{cursor:pointer}button.bl:hover{background:var(--sunk)}.bl>.num{text-al
 .target .stack-s{align-content:start}.nowrap{white-space:nowrap}.dotnew.bad{background:var(--bad);color:var(--on-accent)}
 .runs td{vertical-align:top}.runs .acts{text-align:right;white-space:nowrap}.runs .mono{overflow-wrap:anywhere}.fs details summary{cursor:pointer;margin-bottom:.4rem}
 @media(max-width:640px){.hero-b .btn{flex:1 1 auto;justify-content:center}.runs thead{display:none}.runs tr{display:grid;padding:.6rem 0;border-bottom:1px solid var(--line)}.runs td{border:0;padding:.15rem 1.2rem;text-align:left}.runs td.acts{white-space:normal}}
+/* deleting records */
+.del .ob{gap:1rem}.dk{border-left:3px solid var(--bad);background:var(--bad-wash);border-radius:0 10px 10px 0;padding:.35rem .4rem}.dk p{padding:.3rem .8rem}
+.dr{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:.8rem;align-items:center;padding:.55rem .8rem}.dv{display:grid;min-width:0;line-height:1.4}.dv>*{overflow-wrap:anywhere}.dv .dim{font-size:.88rem}
+.dg{border:1px solid var(--line);border-radius:10px;overflow:hidden}.dg header{display:flex;gap:.7rem;align-items:flex-start;padding:.75rem .8rem;background:var(--raised)}.dg header>.ico{margin-top:.25rem;color:var(--accent)}.dg.points header>.ico{color:var(--warn)}
+.dg .dr{cursor:pointer;border-top:1px solid var(--line)}.dg .dr:hover{background:var(--raised)}.dg .dr.on{background:var(--bad-wash)}.dg .dr.on b{text-decoration:line-through;text-decoration-color:var(--bad)}.dg .dr.sub{padding-left:2.6rem}.dh{font-size:1.05rem}

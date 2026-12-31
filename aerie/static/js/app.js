@@ -11,6 +11,7 @@ import { Network } from "./network.js";
 import { Addresses } from "./map.js";
 import { Ipam } from "./ipam.js";
 import { Backups } from "./remote.js";
+import { DeleteRecords } from "./remove.js";
 import { Overview, Zones, ZonePage, Health, Tools, History, Admin } from "./views.js";
 
 const theme = () => document.documentElement.dataset.theme;
@@ -62,7 +63,7 @@ function App() {
       <div class="page">${S.drift.length ? html`<${Note} icon="git-compare"><p><b>${tn(S.drift.length, "file")} ${t("changed on the server.")}</b> ${t("The database does not know about it yet.")}</p>${can("editor") && html`<div><${Btn} cls="s" onClick=${() => sdr(true)}>${t("Show the changes")}</${Btn}></div>`}</${Note}>` : null}
         ${S.problems.map(x => html`<${Note} kind="bad" key=${x.path}><p><b class="mono">${x.path}</b>: ${x.error}</p></${Note}>`)}${page}</div></main></div>
     ${n && !S.review && !S.editor && !S.host ? html`<div class="tray" role="region" aria-label=${t("Unpublished changes")}><${Ico} n="pencil"/><div class="grow"><b>${tn(n, "change")}</b> <span class="dim">${t("not published yet")}, ${Object.keys(S.draft).slice(0, 3).map((k, i) => html`${i ? ", " : ""}<a href=${"/zones/" + k}>${S.zones.find(z => z.id === +k)?.name || k}</a>`)}${nz > 3 && ` ${t("and {n} more", { n: nz - 3 })}`}</span></div><${Btn} onClick=${async () => await confirm({ title: t("Discard all unpublished changes?"), text: tn(n, "change"), yes: t("Discard"), danger: true }) && clearDraft()}>${t("Discard")}</${Btn}><${Btn} kind="primary" onClick=${() => openReview({ request: draftRequest(), done: () => { clearDraft(); refresh(); } })}>${t("Review and publish")}</${Btn}></div>` : null}
-    ${S.host && html`<${HostSheet} key=${S.host.k} ip=${S.host.ip} name=${S.host.name} close=${() => set({ host: null })}/>`}${S.editor && html`<${Editor} key=${S.editor.k} e=${S.editor} close=${() => set({ editor: null })}/>`}${S.review && html`<${Review} key=${S.review.k} o=${S.review} close=${() => set({ review: null })}/>`}${S.palette && html`<${Palette} close=${() => set({ palette: false })}/>`}${dr && html`<${Drift} close=${() => sdr(false)}/>`}<${Confirm}/><${Toasts}/>`;
+    ${S.host && html`<${HostSheet} key=${S.host.k} ip=${S.host.ip} name=${S.host.name} close=${() => set({ host: null })}/>`}${S.editor && html`<${Editor} key=${S.editor.k} e=${S.editor} close=${() => set({ editor: null })}/>`}${S.del && html`<${DeleteRecords} key=${S.del.k} o=${S.del} close=${() => set({ del: null })}/>`}${S.review && html`<${Review} key=${S.review.k} o=${S.review} close=${() => set({ review: null })}/>`}${S.palette && html`<${Palette} close=${() => set({ palette: false })}/>`}${dr && html`<${Drift} close=${() => sdr(false)}/>`}<${Confirm}/><${Toasts}/>`;
 }
 function start(m) {
   if (m.prefs?.lang) { setLang(m.prefs.lang); store("lang", m.prefs.lang); } else if (lang() !== "en") api("/me", { prefs: { lang: lang(), theme: theme() } }).catch(() => { });
