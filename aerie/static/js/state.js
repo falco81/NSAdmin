@@ -2,7 +2,7 @@
 import { t } from "./i18n.js";
 import { toast } from "./ui.js";
 const subs = new Set();
-export const S = { me: null, draft: load(), olds: {}, drift: [], refused: [], raise: [], confNewer: false, problems: [], dhcp: null, used: {}, zones: [], editor: null, host: null, review: null, palette: false, rev: 0, menu: false };
+export const S = { me: null, draft: load(), olds: {}, drift: [], refused: [], raise: [], confNewer: false, problems: [], dhcp: null, used: {}, zones: [], editor: null, host: null, review: null, undo: null, palette: false, rev: 0, menu: false };
 /** Opens everything about one address; `name` is offered when it has none yet. */
 export const openHost = (ip, name = "") => set({ host: { ip, name, k: Date.now() } });
 export const notify = () => subs.forEach(f => f());

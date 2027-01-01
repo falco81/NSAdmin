@@ -190,7 +190,11 @@ def op_apply(a):
     with file_lock():
         known = referenced()
         before: dict[str, bytes | None] = {}
-        for p, f in files.items():
+        for p, f in list(files.items()):
+            if p not in known and f.get("expect") is None and _inside(p, cfg.zone_dir) and os.path.isfile(p) and not os.path.islink(p) \
+                    and open(p, "rb").read() == f["content"].encode(f.get("encoding", "utf-8")):
+                del files[p]                                    # a zone comes back and its file was never deleted
+                continue
             assert_writable(p, known)
             cur = open(p, "rb").read() if os.path.exists(p) else None
             if (sha(cur) if cur is not None else None) != f.get("expect"):

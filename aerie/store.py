@@ -46,7 +46,8 @@ SCHEMA = [
         kind VARCHAR(8) NOT NULL, encoding VARCHAR(16) NOT NULL, sha CHAR(64) NOT NULL, content LONGBLOB NULL,
         added INT NOT NULL DEFAULT 0, removed INT NOT NULL DEFAULT 0,
         KEY (path(191), id), FOREIGN KEY (change_id) REFERENCES changes(id) ON DELETE CASCADE)""",
-    """CREATE TABLE IF NOT EXISTS users (
+     "ALTER TABLE versions ADD COLUMN IF NOT EXISTS detail MEDIUMTEXT NULL",
+   """CREATE TABLE IF NOT EXISTS users (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL,
         role ENUM('admin','editor','viewer') NOT NULL DEFAULT 'viewer', active TINYINT NOT NULL DEFAULT 1,
         prefs TEXT NOT NULL DEFAULT '{}', created DATETIME NOT NULL DEFAULT UTC_TIMESTAMP(), last_login DATETIME NULL)""",

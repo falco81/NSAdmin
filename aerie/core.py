@@ -141,6 +141,7 @@ def absorb(db: DB, flush: bool = False) -> dict:
 
 def watcher() -> None:
     """Follows the files, so that edits made on the server appear without anybody asking for them."""
+    from . import changes
     from .store import connect
     n = 0
     while True:
@@ -148,6 +149,7 @@ def watcher() -> None:
             with connect() as db:
                 if lock(db):
                     absorb(db, flush=n % 4 == 0)
+                    changes.backfill(db)
         except Exception as e:                                  # noqa: BLE001
             print("watcher:", e, flush=True)
         n += 1
@@ -274,6 +276,9 @@ def plan(db: DB, req: dict) -> dict:
     touched, freeze, checks, deletes = [], [], [], []
     conf_changed = False
     directory = "/"
+    for path in req.get("files") or {}:                         # only changes.py asks for it
+        if path in files:
+            raise ZoneError(f"{path} is already used")
 
     def text_of(path: str) -> str:
         if path not in files:
@@ -333,6 +338,14 @@ def plan(db: DB, req: dict) -> dict:
         new[path] = ch["text"] if "text" in ch else conffile.apply(t, ch.get("ops", []))
         conffile.parse(new[path])
         conf_changed |= new[path] != old[path]
+
+    if req.get("files"):                                        # zone files that come back together with their statements
+        used = {resolve(z["file"], zone_dir): z["name"] for p, t in [(p, text_of(p)) for p, f in files.items() if f["kind"] == "conf" and f["writable"]]
+                for z in conffile.zones(t) if z["type"] in ("master", "hint", "redirect") and z["file"]}
+        for path, t in req["files"].items():
+            if path in used:
+                old[path], new[path], enc[path] = None, t["text"], t["encoding"]
+                checks.append((used[path], path))
 
     # deletions first (their paths refer to the stored state), last statement first
     rem = sorted(((zone_row(db, r["id"]), r) for r in req.get("remove") or []), key=lambda x: x[0]["path"], reverse=True)
@@ -447,6 +460,9 @@ def publish(db: DB, req: dict, user: str, source: str = "ui") -> dict:
         db.version(change, path, k["kind"], k["encoding"], "", None, db.render(k))
         db.x("DELETE FROM files WHERE id=%s", k["id"])
     db.rebuild_zones(p["directory"], resolve)
+    for k in db.q("SELECT f.* FROM files f LEFT JOIN zones z ON z.file_id=f.id WHERE f.kind='zone' AND z.id IS NULL"):
+        db.version(change, k["path"], "zone", k["encoding"], "", None, db.render(k))     # its zone is gone, the file stays on the disk
+        db.x("DELETE FROM files WHERE id=%s", k["id"])
     left = [x for x in unraised(db) if x not in p["files"]]
     db.x("REPLACE INTO settings (k, v) VALUES ('unraised', %s)", json.dumps(left))
     # the database transaction is committed only after the files are safely in place

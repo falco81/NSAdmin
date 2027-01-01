@@ -73,12 +73,12 @@ export function Layer({ kind = "modal", title, close, children, foot, width, cls
 
 // ------------------------------------------------------------------ toasts and dialogs
 let push = () => { }, ask = () => { };
-export const toast = (text, kind = "good") => push({ text, kind, id: ++uid });
+export const toast = (text, kind = "good", act) => push({ text, kind, act, id: ++uid });
 export const fail = e => toast(e?.message || String(e), "bad");
 export function Toasts() {
   const [l, set] = useState([]);
-  push = x => { set(o => [...o.slice(-3), x]); if (x.kind !== "bad") setTimeout(() => set(o => o.filter(y => y.id !== x.id)), 4000); };
-  return html`<div class="toasts" role="status" aria-live="polite">${l.map(x => html`<div key=${x.id} class=${"toast " + x.kind}><${Ico} n=${x.kind === "bad" ? "circle-alert" : "circle-check"}/><div class="grow">${x.text}</div><${Btn} kind="quiet" cls="s sq" icon="x" label=${t("Close")} onClick=${() => set(o => o.filter(y => y.id !== x.id))}/></div>`)}</div>`;
+  push = x => { set(o => [...o.slice(-3), x]); if (x.kind !== "bad") setTimeout(() => set(o => o.filter(y => y.id !== x.id)), x.act ? 12000 : 4000); };
+  return html`<div class="toasts" role="status" aria-live="polite">${l.map(x => html`<div key=${x.id} class=${"toast " + x.kind}><${Ico} n=${x.kind === "bad" ? "circle-alert" : "circle-check"}/><div class="grow">${x.text}</div>${x.act && html`<${Btn} cls="s" icon="undo-2" onClick=${() => { set(o => o.filter(y => y.id !== x.id)); x.act.run(); }}>${x.act.label}</${Btn}>`}<${Btn} kind="quiet" cls="s sq" icon="x" label=${t("Close")} onClick=${() => set(o => o.filter(y => y.id !== x.id))}/></div>`)}</div>`;
 }
 /** confirm({title, text, yes, danger}) resolves to true or false */
 export const confirm = o => new Promise(r => ask({ ...o, r }));

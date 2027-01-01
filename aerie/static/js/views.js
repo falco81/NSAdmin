@@ -9,6 +9,7 @@ import { openEditor } from "./editor.js";
 import { askDelete } from "./remove.js";
 import { openReview } from "./review.js";
 import { ZoneKeys } from "./keys.js";
+import { ChangeRow, History } from "./history.js";
 import { Mikrotik } from "./dhcp.js";
 import { Update } from "./update.js";
 import { ScanSettings } from "./scan.js";
@@ -60,12 +61,6 @@ export function Overview() {
   }}</${State}>`;
 }
 export const mb = b => b > 1e9 ? nf(+(b / 1073741824).toFixed(1)) + " GB" : nf(Math.round(b / 1048576)) + " MB";
-const SRC = () => ({ ui: t("web"), manual: t("files"), import: t("import"), restore: t("restore") });
-const fbase = p => p.split("/").pop();
-function ChangeRow({ c }) {
-  const p = c.paths ? c.paths.split("\n") : [];
-  return html`<a class="item" style="text-decoration:none;color:inherit" href=${"/history/" + c.id}><${Ico} n=${c.source === "ui" ? "pencil" : c.source === "restore" ? "undo-2" : c.source === "import" ? "upload" : "terminal"} cls="faint"/><div class="grow"><p class="cut">${c.message || (p.length > 3 ? t("{f} and {n} more", { f: p.slice(0, 2).map(fbase).join(", "), n: p.length - 2 }) : p.map(fbase).join(", "))}</p><p class="small faint">${c.user}, ${SRC()[c.source]}, ${ago(c.created)}</p></div></a>`;
-}
 
 // --------------------------------------------------------------------- zones
 export function Zones({ q }) {
@@ -247,16 +242,6 @@ export function Logs() {
   return html`<${State} s=${s}>${() => { const l = s.data.text.split("\n").filter(x => x && (!f || x.toLowerCase().includes(f.toLowerCase()))).reverse(); return html`<div class="panel"><div class="filters"><${In} v=${f} set=${sf} placeholder=${t("Filter")} aria-label=${t("Filter")}/><div><${Sel} aria-label=${t("Lines")} v=${n} set=${sn} opts=${["200", "500", "2000"].map(x => [x, t("{n} lines", { n: x })])}/></div><${Check} v=${live} set=${sl}>${t("Refresh by itself")}</${Check}></div><div class="diff" style="border:0;border-radius:0 0 12px 12px;max-height:66vh">${l.map(x => html`<div class=${/error|fail|denied|refused/i.test(x) ? "r" : ""}>${x}</div>`)}${!l.length && html`<div>${t("Nothing matches.")}</div>`}</div></div>`; }}</${State}>`;
 }
 export function Counters() { const s = useApi(() => api("/stats")); return html`<${State} s=${s}>${() => html`<p class="dim">${t("Totals since BIND started.")}</p><div class="nets" style="grid-template-columns:repeat(auto-fill,minmax(330px,1fr))">${Object.entries(s.data.sections).filter(([, v]) => Object.keys(v).length).map(([k, v]) => html`<section class="panel" key=${k}><div class="ph"><h2>${k}</h2></div><div class="pb stack-s small">${Object.entries(v).map(([sub, o]) => html`${sub && html`<h3 class="mono">${sub}</h3>`}<table><tbody>${Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, b]) => html`<tr><td style="padding:.15rem .3rem">${a}</td><td class="num" style="text-align:right;padding:.15rem .3rem">${nf(b)}</td></tr>`)}</tbody></table>`)}</div></section>`)}</div>`}</${State}>`; }
-
-// ------------------------------------------------------------------- history
-export function History({ path, open }) {
-  const [l, sl] = useState(null), [more, sm] = useState(true), [v, sv] = useState(null), load = async b => { try { const r = await api(`/history?${path ? "path=" + encodeURIComponent(path) : ""}${b ? "&before=" + b : ""}`); sl(o => b ? [...o, ...r.changes] : r.changes); sm(r.changes.length === 50); } catch (e) { fail(e); sl([]); } };
-  useEffect(() => { load(); }, [path, S.rev]);
-  const head = !path && html`<div class="head"><div><h1>${t("History")}</h1><p>${t("Every change made here or in the files, with the option to go back.")}</p></div></div>`;
-  return html`${head}${!l ? html`<${Load}/>` : html`<div class="panel">${l.map(c => html`<div class="item" key=${c.id} id=${"c" + c.id} style=${open == c.id ? "background:var(--accent-wash)" : ""}><${Ico} n=${c.source === "ui" ? "pencil" : c.source === "restore" ? "undo-2" : c.source === "import" ? "upload" : "terminal"} cls="faint"/><div class="grow stack-s"><p>${c.message ? html`<b>${c.message}</b>, ` : ""}<span class="dim">${c.user}, ${SRC()[c.source]}, <time title=${c.created}>${dt(c.created)}</time></span></p>
-    <div class="row wrap" style="gap:.35rem">${(path ? c.versions.filter(x => x.path === path) : c.versions).slice(0, open == c.id ? 999 : 8).map(x => html`<button type="button" class="btn s" onClick=${() => api("/versions/" + x.id).then(sv, fail)}><span class="mono">${fbase(x.path)}</span>${x.deleted ? html`<span class="bad">${t("deleted")}</span>` : html`<span class="small num"><span class="good">+${x.added}</span> <span class="bad">−${x.removed}</span></span>`}</button>`)}${c.versions.length > 8 && open != c.id && !path && html`<a class="btn quiet s" href=${"/history/" + c.id}>${t("{n} more", { n: c.versions.length - 8 })}</a>`}</div></div></div>`)}${!l.length && html`<${Empty}>${t("No changes yet.")}</${Empty}>`}</div>${more && l.length ? html`<div><${Btn} onClick=${() => load(l[l.length - 1].id)}>${t("Show older")}</${Btn}></div>` : null}`}
-  ${v && html`<${Layer} title=${fbase(v.path)} width=${920} close=${() => sv(null)} foot=${html`<span class="grow">${v.user}, ${dt(v.created)}</span><${Btn} icon="copy" onClick=${() => copy(v.text)}>${t("Copy whole file")}</${Btn}>${v.restorable && !v.current && can(v.kind === "conf" ? "admin" : "editor") && html`<${Btn} kind="primary" icon="undo-2" onClick=${() => { const x = v; sv(null); openReview({ title: t("Go back to the version from {d}", { d: dt(x.created) }), url: `/versions/${x.id}/restore`, request: {}, done: refresh }); }}>${t("Go back to this version")}</${Btn}>`}${v.current && html`<span class="tag good">${t("current version")}</span>`}`}>${v.message && html`<p>${v.message}</p>`}<${Diff} text=${v.diff}/></${Layer}>`}`;
-}
 
 // -------------------------------------------------------------------- account
 export function Admin({ q }) {

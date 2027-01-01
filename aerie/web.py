@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, conffile, core, dhcp, ipam, keys, qlog, release, related, remote, routeros, scan, targets, tools, updates
+from . import __version__, agent, backup as backups, changes, conffile, core, dhcp, ipam, keys, qlog, release, related, remote, routeros, scan, targets, tools, updates
 from .config import cfg
 from .store import connect, version_text
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
@@ -322,7 +322,7 @@ def zone_text(req):
 
 
 def _limits(u: dict, d: dict) -> None:
-    if ROLES[u["role"]] < 2 and (d.get("conf") or d.get("create") or d.get("remove")):
+    if ROLES[u["role"]] < 2 and (d.get("conf") or d.get("files") or d.get("create") or d.get("remove")):
         raise ApiError("only an administrator can change the server configuration", 403)
 
 
@@ -487,15 +487,14 @@ def grammar(req):
 def overview(req):
     with connect() as db:
         z = zone_list(db)
-        changes = db.q("SELECT c.*, (SELECT COUNT(*) FROM versions v WHERE v.change_id=c.id) files, (SELECT GROUP_CONCAT(v.path SEPARATOR '\n') FROM versions v "
-                       "WHERE v.change_id=c.id) paths FROM changes c ORDER BY id DESC LIMIT 8")
+        last = changes.listing(db, req.state.user["role"] == "admin", limit=8)
         used = db.q("SELECT rtype, COUNT(*) n FROM records r JOIN zones z ON z.file_id=r.file_id JOIN files c ON c.id=z.conf_file_id WHERE r.kind='record' "
                     "AND c.path NOT LIKE %s AND z.name<>'.' GROUP BY rtype ORDER BY n DESC", BUILTIN)
     try:
         info = agent.call("info")
     except agent.AgentError as e:
         info = {"running": False, "error": str(e)}
-    return {"zones": z, "changes": changes, "types": used, "info": info}
+    return {"zones": z, "changes": last, "types": used, "info": info}
 
 
 @api()
@@ -986,16 +985,41 @@ def visible(u, rows):
 
 @api()
 def history(req):
-    p = req.query_params.get("path")
-    before = int(req.query_params.get("before") or 2 ** 31 - 1)
+    q = req.query_params
     with connect() as db:
-        if p:
-            ch = db.q("SELECT DISTINCT c.* FROM changes c JOIN versions v ON v.change_id=c.id WHERE v.path=%s AND c.id<%s ORDER BY c.id DESC LIMIT 50", p, before)
+        return {"changes": changes.listing(db, req.state.user["role"] == "admin", q.get("path") or "", int(q.get("before") or 0), q.get("q") or "", q.get("source") or ""),
+                "latest": (db.one("SELECT MAX(id) n FROM changes") or {}).get("n")}
+
+
+@api()
+def history_one(req):
+    with connect() as db:
+        c = db.q("SELECT * FROM changes WHERE id=%s", req.path_params["id"])
+        c = changes.attach(db, c, req.state.user["role"] == "admin")
+        if not c or not c[0]["versions"]:
+            raise ApiError("the change does not exist", 404)
+        return c[0]
+
+
+@api("editor", body=True)
+def history_undo(req, d):
+    """Takes back one change, some of its items, or everything newer than it (`back`)."""
+    u, cid = req.state.user, int(req.path_params["id"])
+    with connect() as db:
+        core.lock(db, 20)
+        core.absorb(db, True)
+        if d.get("back"):
+            r, notes, n = changes.back_to(db, cid)
+            r["message"] = f"returned to change #{cid}"
         else:
-            ch = db.q("SELECT * FROM changes WHERE id<%s ORDER BY id DESC LIMIT 50", before)
-        for c in ch:
-            c["versions"] = visible(req.state.user, db.q("SELECT id, path, kind, added, removed, content IS NULL deleted FROM versions WHERE change_id=%s", c["id"]))
-    return {"changes": ch}
+            r, notes = changes.undo(db, cid, d.get("only"))
+            n, r["message"] = 0, f"undid change #{cid}" + (" partly" if d.get("only") else "")
+        _limits(u, r)
+        r["message"] = d.get("message") or r["message"]
+        if d.get("preview"):
+            return {**core.preview(db, r), "notes": notes, "newer": n}
+        db.audit(u["name"], client_ip(req), "history.back" if d.get("back") else "history.undo", f"#{cid}")
+        return core.publish(db, r, u["name"], "restore")
 
 
 @api()
@@ -1035,13 +1059,7 @@ def _text_request(db, path: str, kind: str, text: str) -> dict:
     z = f and db.one("SELECT id FROM zones WHERE file_id=%s ORDER BY pos LIMIT 1", f["id"])
     if not z:
         raise ApiError("the zone no longer exists, create it first")
-    doc = Zone(text, f["zone"])
-    cur = db.load_zone(f).serial
-    if doc.serial.isdigit() and cur.isdigit() and int(doc.serial) <= int(cur):
-        t = doc.soa.toks[doc.soa.idx["type"] + 3]                 # secondaries only accept a higher serial
-        doc.soa.raw = doc.soa.raw[:t.s] + cur + doc.soa.raw[t.e:]
-        text = doc.text()
-    return {"zones": {z["id"]: {"text": text}}}
+    return {"zones": {z["id"]: {"text": changes.raised(text, f["zone"], db.load_zone(f).serial)}}}
 
 
 # ---------------------------------------------------------- import / export
@@ -1545,7 +1563,7 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/keys", keys_view), R("/keys", keys_change, "POST"), R("/keys/export", keys_export, "POST"), R("/keys/try", keys_try, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
     R("/search", search), R("/names", names), R("/types", rrtypes_used), R("/conf", conf), R("/grammar", grammar),
-    R("/history", history), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
+    R("/history", history), R("/history/{id:int}", history_one), R("/history/{id:int}/undo", history_undo, "POST"), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
     R("/backups", backup_list), R("/backups", backup_settings, "POST"), R("/backups/run", backup_run, "POST"), R("/backups/{name}", backup_download),
     R("/backups/{name}/delete", backup_delete, "POST"), R("/backup", backup), R("/backup", restore_backup, "POST"),
     R("/rbackup", rbackup), R("/rbackup/file", rbackup_file), R("/rbackup/{act}", rbackup_do, "POST"),

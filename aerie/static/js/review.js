@@ -1,5 +1,6 @@
 // Review of changes before publishing, used for records, configuration and restores.
-import { html, useState, useEffect, Ico, Btn, Layer, Diff, Load, Note, Field, In, toast } from "./ui.js";
+import { html, useState, useEffect, Ico, Btn, Layer, Diff, Load, Note, Field, In } from "./ui.js";
+import { published } from "./history.js";
 import { t } from "./i18n.js";
 import { api, set } from "./state.js";
 /** openReview({request, url, done, title}) shows the exact file changes and publishes them. */
@@ -9,7 +10,7 @@ export function Review({ o, close }) {
   useEffect(() => { (o.url === "/publish" ? api("/preview", o.request) : api(o.url, { ...o.request, preview: true })).then(sp, e => se(e.message)); }, []);
   const run = async () => {
     sb(true); se("");
-    try { const r = await api(o.url, { ...o.request, message: msg || o.request.message, preview: false }); close(); o.done?.(r); r.reload?.ok === false ? toast(t("Files were saved, but BIND did not reload them:") + "\n" + r.reload.output, "bad") : toast(t("Published. BIND is using the new data.")); }
+    try { const r = await api(o.url, { ...o.request, message: msg || o.request.message, preview: false }); close(); o.done?.(r); published(r); }
     catch (e) { se(e.message); sb(false); }
   };
   const nothing = p && !p.files.length && !p.delete?.length, bad = p?.checks.filter(c => !c.ok) || [], warn = p?.checks.filter(c => c.ok && c.lines.some(l => !/deprecated|newline/.test(l))) || [];

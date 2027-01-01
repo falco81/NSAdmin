@@ -122,6 +122,10 @@ The web offers the same with one button when it finds a zone that was edited wit
 | `aerie passwd admin` | sets a new password, also a forgotten one |
 | `journalctl -u aerie-web -u aerie-agent` | shows the application log |
 
+## Going back
+
+History lists every change record by record, no matter if it was made in the web, in the files or by BIND. **Undo** takes back one change or only the ticked part of it and leaves later changes alone. **Return to this point** brings all zones and the configuration back to the state after a chosen change. Both are checked by BIND first, get a new serial and are stored as a new change, so they can be undone as well.
+
 ## Dynamic updates
 
 Certbot, Traefik, a DHCP server or a router can change records by themselves when they have a TSIG key. Open a zone, tab Settings, and click **Add a key**. The key may change the whole zone, only TXT records for certificates, or only names you choose. It can be exported for the common programs at any time. All keys of the server are in Server configuration, tab TSIG keys.

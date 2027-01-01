@@ -1,4 +1,18 @@
 {
+  "1.16.0": {
+    "en": [
+      "History shows what every change did: added, changed and deleted records with their old and new values, zones and statements of the server configuration. It can be searched by name, address, user or note.",
+      "Undo takes back one change, or only the records you tick. What was changed later stays as it is.",
+      "Return to this point brings all zones and the configuration back to the state after a chosen change, including removed zones.",
+      "After every publishing the message offers Undo for a few seconds."
+    ],
+    "cs": [
+      "Historie ukazuje, co každá změna udělala: přidané, změněné a smazané záznamy s původní i novou hodnotou, zóny a nastavení serveru. Jde v ní hledat podle jména, adresy, uživatele nebo poznámky.",
+      "Vrátit vezme zpět jednu změnu, nebo jen záznamy, které zaškrtnete. Co se změnilo později, zůstane.",
+      "Vrátit se do tohoto bodu obnoví všechny zóny i konfiguraci do stavu po vybrané změně, včetně odebraných zón.",
+      "Po každém zveřejnění nabídne hláška na pár sekund tlačítko Vrátit."
+    ]
+  },
   "1.15.0": {
     "en": [
       "TSIG keys for dynamic updates: a zone has a new panel in its Settings, where a key is generated, limited to the whole zone, to certificates or to chosen names, tried and removed. All keys are in Server configuration, tab TSIG keys.",
