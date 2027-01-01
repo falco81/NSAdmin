@@ -1,7 +1,7 @@
 // The record editor: type picker, generated form and the designers for complicated types.
 import { html, useState, useEffect, useMemo, Ico, Btn, Type, Field, In, Pick, Area, Sel, Check, Seg, Tabs, Layer, Note, toast, fail, copy } from "./ui.js";
 import { t, lang } from "./i18n.js";
-import { S, api, set, stage, zoneOf, relName, openHost } from "./state.js";
+import { prefill, S, api, set, stage, zoneOf, relName, openHost } from "./state.js";
 import { useAddress, withDraft, ptrAdd, ptrTo } from "./host.js";
 import { low, mapNow, waiting } from "./pending.js";
 import { askDelete } from "./remove.js";
@@ -226,7 +226,7 @@ export function Editor({ e, close }) {
   const zones = S.zones.filter(z => z.type === "master" && !z.builtin && z.file_id);
   const [zid, szid] = useState(() => e.zone?.id || (zones.find(z => !z.name.endsWith(".arpa")) || zones[0])?.id);
   const zone = (!e.zone?.cloud && S.zones.find(z => z.id === zid)) || e.zone, rec = e.item, edit = !!rec, cloud = !!zone.cloud;
-  const [type, sty] = useState(rec?.rtype || e.type || ""), [name, sn] = useState(rec ? rec.dispName ?? rec.name : e.name ?? ""), [ttl, st] = useState(rec?.ttl || ""), [com, sc] = useState(rec?.comment || "");
+  const [type, sty] = useState(rec?.rtype || e.type || ""), [name, sn] = useState(rec ? rec.dispName ?? rec.name : e.name ?? ""), [own, st] = useState(rec ? rec.ttl || "" : null), ttl = own ?? prefill(zone.id), [com, sc] = useState(rec?.comment || "");
   const [v, sv] = useState(() => rec ? parseRdata(rec.rtype, rec.rdata) : { ...(type ? defaults(type) : {}), ...(e.values || {}) });
   const [help, sh] = useState(false), [tried, str] = useState(false), [more, sm] = useState([]), [ptrSet, sps] = useState(null);
   const orig = useMemo(() => rec ? { v: JSON.stringify(parseRdata(rec.rtype, rec.rdata)), ty: rec.rtype } : null, []);

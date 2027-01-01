@@ -75,10 +75,16 @@ export function Layer({ kind = "modal", title, close, children, foot, width, cls
 let push = () => { }, ask = () => { };
 export const toast = (text, kind = "good", act) => push({ text, kind, act, id: ++uid });
 export const fail = e => toast(e?.message || String(e), "bad");
+/** One message. The bar shows the time that is left; the pointer or the keyboard focus over it stops both. */
+function Toast({ x, drop }) {
+  const [held, hold] = useState(false), left = useRef(x.ms);
+  useEffect(() => { if (held) return; const from = Date.now(), h = setTimeout(drop, left.current); return () => { clearTimeout(h); left.current = Math.max(600, left.current - (Date.now() - from)); }; }, [held]);
+  return html`<div class=${"toast " + x.kind + (held ? " held" : "")} onMouseEnter=${() => hold(true)} onMouseLeave=${() => hold(false)} onFocusIn=${() => hold(true)} onFocusOut=${() => hold(false)}><${Ico} n=${x.kind === "bad" ? "circle-alert" : "circle-check"}/><div class="grow ttext">${x.text}</div>${x.act && html`<${Btn} cls="s" icon="undo-2" onClick=${() => { drop(); x.act.run(); }}>${x.act.label}</${Btn}>`}<${Btn} kind="quiet" cls="s sq" icon="x" label=${t("Close")} onClick=${drop}/><i class="tbar" aria-hidden="true" style=${`--ms:${x.ms}ms`}></i></div>`;
+}
 export function Toasts() {
   const [l, set] = useState([]);
-  push = x => { set(o => [...o.slice(-3), x]); if (x.kind !== "bad") setTimeout(() => set(o => o.filter(y => y.id !== x.id)), x.act ? 12000 : 4000); };
-  return html`<div class="toasts" role="status" aria-live="polite">${l.map(x => html`<div key=${x.id} class=${"toast " + x.kind}><${Ico} n=${x.kind === "bad" ? "circle-alert" : "circle-check"}/><div class="grow">${x.text}</div>${x.act && html`<${Btn} cls="s" icon="undo-2" onClick=${() => { set(o => o.filter(y => y.id !== x.id)); x.act.run(); }}>${x.act.label}</${Btn}>`}<${Btn} kind="quiet" cls="s sq" icon="x" label=${t("Close")} onClick=${() => set(o => o.filter(y => y.id !== x.id))}/></div>`)}</div>`;
+  push = x => set(o => [...o.slice(-3), { ...x, ms: x.kind === "bad" ? 20000 : x.act ? 12000 : 5000 }]);
+  return html`<div class="toasts" role="status" aria-live="polite">${l.map(x => html`<${Toast} key=${x.id} x=${x} drop=${() => set(o => o.filter(y => y.id !== x.id))}/>`)}</div>`;
 }
 /** confirm({title, text, yes, danger}) resolves to true or false */
 export const confirm = o => new Promise(r => ask({ ...o, r }));

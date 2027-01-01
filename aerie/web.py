@@ -266,11 +266,37 @@ def user_save(req, d):
 BUILTIN = "%named.rfc1912.zones"
 
 
+def ttl_key(name: str, view: str = "", public: bool = False) -> str:
+    """By name, so that it survives a zone that is removed and added again."""
+    return ("webglobe:" if public else f"{view or ''}:") + name.lower()
+
+
+@api("editor", body=True)
+def zone_ttl(req, d):
+    """TTL that is filled in for new records of one zone. Nothing in DNS changes."""
+    zid, ttl = str(d.get("zone") or ""), str(d.get("ttl") or "").strip().lower()
+    with connect() as db:
+        pub = zid[:1] == "c"
+        z = cloud.zone_row(db, zid) if pub else core.zone_row(db, int(zid) if zid.isdigit() else 0)
+        n = cloud.seconds(ttl)
+        db.conn.begin()
+        db.q("SELECT v FROM settings WHERE k='ttls' FOR UPDATE")
+        l, k = backups.get(db, "ttls", {}), ttl_key(z["name"], z.get("view") or "", pub)
+        l.pop(k, None)
+        if ttl:
+            l[k] = n if pub else ttl
+        backups.put(db, "ttls", l)
+        db.audit(req.state.user["name"], client_ip(req), "zone.ttl", f"{z['name']}{' (Webglobe)' if pub else ''}: {l.get(k, '-')}")
+        return {"ttl": l.get(k, "")}
+
+
 def zone_list(db) -> list[dict]:
+    ttls = backups.get(db, "ttls", {})
     r = db.q("SELECT z.id, z.name, z.view, z.klass, z.type, z.file, z.serial, z.records, z.options, z.file_id, f.path fpath, f.writable, f.updated, "
              "c.path LIKE %s AS builtin FROM zones z JOIN files c ON c.id=z.conf_file_id LEFT JOIN files f ON f.id=z.file_id ORDER BY z.pos", BUILTIN)
     for z in r:
         o = json.loads(z.pop("options"))
+        z["prefill"] = ttls.get(ttl_key(z["name"], z["view"] or ""), "")
         z["builtin"] = bool(z["builtin"]) or z["name"] == "."
         z["secondaries"] = core.secondaries(o) if z["type"] == "master" else []
         z["dnssec"] = o.get("dnssec-policy", "").strip('"') not in ("", "none")
@@ -1679,7 +1705,7 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/login", login, "POST"), R("/logout", logout, "POST"), R("/me", me), R("/me", me_save, "POST"),
     R("/users", users), R("/users", user_save, "POST"), R("/users/{id:int}", user_save, "POST"),
     R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/related", related_records, "POST"), R("/published", published, "POST"), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
-    R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
+    R("/zones", zones), R("/zones/ttl", zone_ttl, "POST"), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/keys", keys_view), R("/keys", keys_change, "POST"), R("/keys/export", keys_export, "POST"), R("/keys/try", keys_try, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
     R("/cloud", cloud_list), R("/cloud/connect", cloud_connect, "POST"), R("/cloud/disconnect", cloud_disconnect, "POST"), R("/cloud/domains", cloud_domains), R("/cloud/import", cloud_import, "POST"),

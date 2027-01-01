@@ -2,7 +2,7 @@ import { LookSettings } from "./looks.js";
 import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, Pick, Chips, Area, Sel, Check, Seg, Tabs, Layer, Empty, Note, Code, State, Diff, Load, useApi, toast, fail, confirm, copy, download, pickFile } from "./ui.js";
 import { t, tn, lang, dt, ago, nf } from "./i18n.js";
 import { AddressGrid, Legend, NetGrid, NetGrid6, Map6, net6 } from "./map.js";
-import { openHost, S, api, set, isPublic, go, can, ops, stage, unstage, refresh, draftCount, clearDraft, draftRequest, zoneOf, relName, checkDrift } from "./state.js";
+import { withTtl, zoneById, openHost, S, api, set, isPublic, go, can, ops, stage, unstage, refresh, draftCount, clearDraft, draftRequest, zoneOf, relName, checkDrift } from "./state.js";
 import { mapNow } from "./pending.js";
 import { FAMILIES, family, RR, rrInfo } from "./rr.js";
 import { openEditor } from "./editor.js";
@@ -113,6 +113,16 @@ export const displayRecs = (z, items) => { // merges the draft into the stored i
 const relShow = (i, z) => i.fqdn === z.name + "." ? "@" : i.inherits || i.name.endsWith(".") || i.origin !== z.name + "." ? relName(i.fqdn, z.name) : i.name;
 const revIp = (nm, z) => { const f = nm.endsWith(".") ? nm.slice(0, -1) : nm + "." + z.name; if (/^(\d+\.){4}in-addr\.arpa$/.test(f)) return f.split(".").slice(0, 4).reverse().join("."); if (/^([0-9a-f]\.){32}ip6\.arpa$/i.test(f)) { const h = f.split(".").slice(0, 32).reverse().join("").match(/.{4}/g).join(":"); try { return new URL(`http://[${h}]/`).hostname.slice(1, -1); } catch { return ""; } } return ""; };
 
+/** Settings of a zone, also a public one: the TTL that is filled in for its new records. */
+export function NewTtl({ z }) {
+  const now = zoneById(z.id)?.prefill || "", [v, sv] = useState(now), [b, sb] = useState(false); useEffect(() => sv(now), [now]);
+  const x = v.trim(), bad = x && !/^(\d+[smhdw]?)+$/i.test(x) ? t("Use a time such as 3600, 1h or 1w") : "";
+  const save = async val => { sb(true); try { await api("/zones/ttl", { zone: z.id, ttl: val }); await refresh(); toast(t("Saved")); } catch (e) { fail(e); } sb(false); };
+  return html`<section class="panel"><div class="ph"><h2>${t("TTL of new records")}</h2>${now ? html`<span class="tag good">${now}</span>` : html`<span class="tag">${t("not set")}</span>`}</div><form class="pb stack" onSubmit=${e => { e.preventDefault(); if (!bad && x !== now) save(x); }}>
+    <p class="dim" style="max-width:70ch">${z.cloud ? t("It is filled in when you add a record to this domain, and you can still change it there. Records that already exist stay as they are. Without it Webglobe uses the value of the domain.") : t("It is filled in when you add a record to this zone, and you can still change it there. Records that already exist stay as they are. Without it new records have no TTL of their own and follow $TTL of the zone.")}</p>
+    <div class="ttlp"><${Seg} label=${t("TTL of new records")} v=${v} set=${sv} opts=${[["", t("not set")], ["60", t("1 minute")], ["300", t("5 minutes")], ["3600", t("1 hour")], ["14400", t("4 hours")], ["86400", t("1 day")]]}/></div>
+    <div class="row top wrap"><div style="width:min(230px,100%)"><${Field} label=${t("Own value")} error=${bad}><${In} mono v=${v} set=${sv} placeholder="300"/></${Field}></div><${Btn} kind="primary" cls="ttlb" disabled=${b || !!bad || x === now} onClick=${() => save(x)}>${b ? t("Working") : t("Save")}</${Btn}></div></form></section>`;
+}
 export const ZonePage = p => isPublic(p.id) ? html`<${PublicPage} ...${p}/>` : html`<${LocalZone} ...${p}/>`;
 function LocalZone({ id, q }) {
   const s = useApi(() => api("/zones/" + id), [id, S.rev]), tab = q.tab || (s.data && !s.data.items && s.data.type !== "slave" && s.data.type !== "mirror" ? "settings" : "records"), z = s.data, setTab = k => go(`/zones/${id}?tab=${k}`, true), [del, sd] = useState(false), [imp, si] = useState(false);
@@ -155,7 +165,7 @@ function ZoneSettings({ z, onDelete }) {
   const s = useApi(async () => { const [c, g] = await Promise.all([api("/conf"), grammar()]); return { files: c.files, g }; }, [S.rev, z.id]);
   return html`<${State} s=${s}>${() => { const { files, g } = s.data, file = files.find(f => f.path === z.cpath); let st = { kids: file.tree }; for (const p of z.path) st = st?.kids?.[p]; const k = { master: "primary", slave: "secondary" }[z.type] || z.type, gg = { type: { type: "text", syntax: "type <kind>", en: "Kind of the zone.", cs: "Druh zóny." }, masters: g.zones[k]?.primaries && { ...g.zones[k].primaries, syntax: g.zones[k].primaries.syntax.replace("primaries", "masters") }, ...g.zones[k] }; for (const x in gg) if (!gg[x]) delete gg[x];
     if (!st || st.words?.[1]?.toLowerCase() !== z.name.toLowerCase()) return html`<${Load}/>`;
-    return html`${z.type === "master" && html`<${ZoneKeys} z=${z}/>`}<${BlockEditor} file=${file} path=${z.path} stmt=${st} g=${gg} acls=${aclNames(files)} reload=${refresh}/><div class="panel"><div class="item"><div class="grow"><b>${t("Remove this zone")}</b><p class="dim small">${t("BIND stops serving it. You can keep or delete its file.")}</p></div><${Btn} kind="danger" icon="trash-2" onClick=${onDelete}>${t("Remove zone")}</${Btn}></div></div>`; }}</${State}>`;
+    return html`${z.type === "master" && html`<${NewTtl} z=${z}/><${ZoneKeys} z=${z}/>`}<${BlockEditor} file=${file} path=${z.path} stmt=${st} g=${gg} acls=${aclNames(files)} reload=${refresh}/><div class="panel"><div class="item"><div class="grow"><b>${t("Remove this zone")}</b><p class="dim small">${t("BIND stops serving it. You can keep or delete its file.")}</p></div><${Btn} kind="danger" icon="trash-2" onClick=${onDelete}>${t("Remove zone")}</${Btn}></div></div>`; }}</${State}>`;
 }
 function DeleteZone({ z, close }) { const [f, sf] = useState(false); return html`<${Layer} title=${t("Remove {z}?", { z: niceZone(z) || z.name })} width=${500} close=${close} foot=${html`<span class="grow"></span><${Btn} onClick=${close}>${t("Cancel")}</${Btn}><${Btn} kind="danger" onClick=${() => { close(); clearDraft(z.id); openReview({ request: { remove: [{ id: z.id, delete_file: f }] }, done: () => { go("/zones"); refresh(); } }); }}>${t("Review")}</${Btn}>`}><p class="dim">${t("You will see the exact change before it is made.")}</p>${z.fpath && html`<${Check} v=${f} set=${sf}>${t("Also delete the file {f}. Its content stays in the history.", { f: z.fpath })}</${Check}>`}</${Layer}>`; }
 function ZoneState({ z }) {

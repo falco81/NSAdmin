@@ -1684,5 +1684,14 @@ export const CS = {
   "Yes, write it": "Ano, zapsat",
   "Discard changes": "Zahodit změny",
   "There is no difference to publish. The records at Webglobe already say the same, at most they are written in another way.": "Není co zveřejnit. Záznamy ve Webglobe už říkají totéž, nanejvýš jsou jinak zapsané.",
+  "1 day": "1 den",
+  "1 hour": "1 hodina",
+  "1 minute": "1 minuta",
+  "4 hours": "4 hodiny",
+  "5 minutes": "5 minut",
+  "It is filled in when you add a record to this domain, and you can still change it there. Records that already exist stay as they are. Without it Webglobe uses the value of the domain.": "Předvyplní se při přidání záznamu do této domény a můžete ho tam ještě změnit. Stávající záznamy zůstanou, jak jsou. Bez něj Webglobe použije hodnotu domény.",
+  "It is filled in when you add a record to this zone, and you can still change it there. Records that already exist stay as they are. Without it new records have no TTL of their own and follow $TTL of the zone.": "Předvyplní se při přidání záznamu do této zóny a můžete ho tam ještě změnit. Stávající záznamy zůstanou, jak jsou. Bez něj nemají nové záznamy vlastní TTL a řídí se hodnotou $TTL zóny.",
+  "Own value": "Vlastní hodnota",
+  "TTL of new records": "TTL nových záznamů",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

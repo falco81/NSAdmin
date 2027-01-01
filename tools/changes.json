@@ -1,4 +1,14 @@
 {
+  "1.19.0": {
+    "en": [
+      "Every zone and every public domain has its own TTL of new records in its settings. It is filled in when a record is added, also for names and reverse records added from the address panel, and can be changed for each record.",
+      "Messages at the bottom have a coloured bar that shows when they disappear. They wait while the pointer is over them."
+    ],
+    "cs": [
+      "Každá zóna i veřejná doména má ve svém nastavení vlastní TTL nových záznamů. Předvyplní se při přidání záznamu, i u jmen a reverzních záznamů přidaných z panelu adresy, a u každého záznamu ho jde změnit.",
+      "Hlášky dole mají barevný proužek, který ukazuje, kdy zmizí. Dokud je nad nimi myš, počkají."
+    ]
+  },
   "1.18.1": {
     "en": [
       "Public IPv6 addresses are shown in their short form, whatever way Webglobe writes them. Another spelling of the same address no longer stays in the draft as a change that cannot be published."

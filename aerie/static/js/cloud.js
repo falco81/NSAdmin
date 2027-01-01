@@ -4,7 +4,7 @@ import { t, tn, dt, ago, nf } from "./i18n.js";
 import { S, api, set, go, can, ops, refresh, loadZone, clearDraft, publicOps, zoneById, translateError } from "./state.js";
 import { utc } from "./network.js";
 import { openEditor } from "./editor.js";
-import { Records } from "./views.js";
+import { Records, NewTtl } from "./views.js";
 import { History, published } from "./history.js";
 
 const Pub = () => html`<span class="tag pubt"><${Ico} n="cloud"/>${t("public")}</span>`;
@@ -39,12 +39,12 @@ export function PublicPage({ id, q }) {
   return html`<${State} s=${s}>${() => html`<div class="head"><div><a class="crumb" href="/zones">${t("Zones")}</a><h1>${z.name}</h1><p class="row wrap"><${Pub}/><span>${t("Public DNS at Webglobe")}, ${t("read {d}", { d: ago(utc(z.read_at)) })}</span></p>${z.local ? html`<p><a class="row" href=${"/zones/" + z.local}><${Ico} n="globe"/>${t("The local zone of the same name")}</a></p>` : null}</div>
     <div class="row wrap"><${Btn} icon="refresh-cw" disabled=${b || !S.cloud.connected} onClick=${() => read(0)}>${b ? t("Working") : t("Read again")}</${Btn}><${Btn} icon="download" onClick=${() => download(`/api/cloud/${id.slice(1)}/export`)}>${t("Export")}</${Btn}>${z.editable && can("editor") && html`<${Btn} kind="primary" icon="plus" onClick=${() => openEditor({ zone: z })}>${t("New record")}</${Btn}>`}</div></div>
     ${z.error ? html`<${Note} kind="bad"><p><b>${t("The last reading failed, you see the older state.")}</b> ${translateError(z.error)}</p></${Note}>` : null}${z.moving ? html`<${Note}><p>${t("The domain is being transferred, its DNS cannot be changed now.")}</p></${Note}>` : !S.cloud.connected ? html`<${Note}><p>${t("Webglobe is not connected, so the records can only be viewed.")}</p></${Note}>` : null}
-    <${Tabs} v=${tab} set=${k => go(`/zones/${id}?tab=${k}`, true)} tabs=${[["records", t("Records")], ["history", t("History")], ["about", t("About the domain")]]}/>
+    <${Tabs} v=${tab} set=${k => go(`/zones/${id}?tab=${k}`, true)} tabs=${[["records", t("Records")], ["history", t("History")], ["about", t("Settings")]]}/>
     ${tab === "history" ? html`<${History} path=${"webglobe:" + z.name}/>` : tab === "about" ? html`<${About} z=${z} id=${id}/>` : html`<${Records} z=${z}/>`}`}</${State}>`;
 }
 function About({ z, id }) {
   const ds = z.dnssec, remove = async () => { if (!await confirm({ title: t("Remove {z} from Aerie?", { z: z.name }), text: t("Only the copy here is removed. The domain and its records at Webglobe stay as they are, and the history is kept."), yes: t("Remove"), danger: true })) return; try { await api(`/cloud/${id.slice(1)}/remove`, {}); clearDraft(id); await refresh(); go("/zones"); } catch (e) { fail(e); } };
-  return html`<section class="panel"><div class="ph"><h2>${t("About the domain")}</h2></div><dl class="kv pb"><dt>${t("Name servers")}</dt><dd class="mono">${z.ns.join(", ") || "–"}</dd><dt>DNSSEC</dt><dd>${ds ? html`<span class="tag good"><${Ico} n="shield"/>${ds.status || t("on")}</span>` : t("off")}</dd>${ds?.dsset ? html`<dt>DS</dt><dd class="mono small" style="overflow-wrap:anywhere">${ds.dsset}</dd>` : null}<dt>${t("Record types")}</dt><dd>${z.types.join(", ")}</dd><dt>${t("Last read")}</dt><dd>${dt(utc(z.read_at))}</dd></dl></section>
+  return html`${can("editor") && html`<${NewTtl} z=${z}/>`}<section class="panel"><div class="ph"><h2>${t("About the domain")}</h2></div><dl class="kv pb"><dt>${t("Name servers")}</dt><dd class="mono">${z.ns.join(", ") || "–"}</dd><dt>DNSSEC</dt><dd>${ds ? html`<span class="tag good"><${Ico} n="shield"/>${ds.status || t("on")}</span>` : t("off")}</dd>${ds?.dsset ? html`<dt>DS</dt><dd class="mono small" style="overflow-wrap:anywhere">${ds.dsset}</dd>` : null}<dt>${t("Record types")}</dt><dd>${z.types.join(", ")}</dd><dt>${t("Last read")}</dt><dd>${dt(utc(z.read_at))}</dd></dl></section>
     <${Note} icon="shield"><p>${t("Aerie writes only the records you change, one by one. Name servers of the domain, SOA and DNSSEC are changed only in the administration of Webglobe, because a mistake there would take the whole domain off the internet.")}</p></${Note}>
     ${can("admin") && html`<section class="panel"><div class="item"><div class="grow"><b>${t("Remove from Aerie")}</b><p class="dim small">${t("The domain itself stays at Webglobe without any change.")}</p></div><${Btn} kind="danger" icon="trash-2" onClick=${remove}>${t("Remove")}</${Btn}></div></section>`}`;
 }

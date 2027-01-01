@@ -168,7 +168,7 @@ tbody tr.link{cursor:pointer}tbody tr:hover td{background:color-mix(in srgb,var(
 .tray{position:fixed;left:228px;right:0;bottom:0;z-index:18;display:grid;gap:.6rem;padding:.8rem clamp(1rem,2.6vw,2.2rem);background:var(--raised);border-top:2px solid var(--accent);animation:rise .2s ease-out}
 @keyframes rise{from{transform:translateY(100%)}}
 .toasts{position:fixed;left:1.2rem;bottom:1.2rem;z-index:60;display:grid;gap:.6rem;width:min(420px,calc(100vw - 2.4rem))}
-.toast{display:flex;gap:.7rem;padding:.8rem 1rem;background:var(--raised);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);animation:pop .16s;white-space:pre-line;overflow-wrap:anywhere;max-height:50vh;overflow:auto}
+.toast{display:flex;gap:.7rem;padding:.8rem 1rem;background:var(--raised);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);animation:pop .16s;white-space:pre-line;overflow-wrap:anywhere;position:relative;overflow:hidden}.ttext{max-height:50vh;overflow:hidden auto}
 .toast.good,.toast.bad{color:var(--ink)}.toast.good>.ico{color:var(--good)}.toast.bad>.ico{color:var(--bad)}.toast .ico{margin-top:.2rem}
 .diff{font:400 .84rem/1.55 var(--mono);background:var(--sunk);border:1px solid var(--line);border-radius:9px;overflow:hidden auto;max-height:44vh;padding:.45rem 0;tab-size:8}
 .diff div{position:relative;padding:0 1rem 0 2.1rem;white-space:pre-wrap;overflow-wrap:anywhere}.diff i{position:absolute;left:.9rem;font-style:normal}.diff .a{background:var(--good-wash);color:var(--good)}.diff .r{background:var(--bad-wash);color:var(--bad)}.diff .h{color:var(--ink3);padding-top:.25rem}
@@ -437,3 +437,6 @@ ol.pb.wgs{margin:0;padding-left:2.4rem;display:grid;gap:.45rem;max-width:74ch}a.
 @media(max-width:860px){.itree{grid-template-columns:repeat(var(--lv),30px) minmax(0,1fr);min-width:0;gap:3px}.tnode{padding:.1rem;font-size:.66rem;overflow:hidden}.tnode b{font-size:.74rem}.tleaf{padding-inline:.5rem;gap:.5rem}.tcells{--k:8!important}.r16{grid-template-columns:minmax(0,2.4fr) repeat(var(--k),minmax(0,1fr));gap:3px}.rl{padding-inline:.3rem}.lane{grid-template-columns:38px repeat(var(--k),minmax(0,1fr))}}
 .sureb{display:grid;gap:.8rem;padding:1rem;border:2px solid var(--bad);border-radius:10px;background:var(--bad-wash)}.sureb .field{max-width:360px}.sureb>.row>input{margin-top:.25rem}
 @media(min-width:861px) and (max-width:1200px){.rec.leases :is(th,td){padding-inline:.4rem}.rec.leases td{overflow-wrap:anywhere}.rec.leases .nm{min-width:7.4rem!important}.rec.leases .acts .btn.s:not(.sq){min-width:0}.itree{grid-template-columns:repeat(var(--lv),40px) minmax(0,1fr)}}
+.ttlb{margin-top:1.72rem}
+.tbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--good);transform-origin:left}/* also with reduced motion, it is a clock and not a decoration */.toast .tbar{animation:tleft var(--ms) linear forwards!important}.toast.bad .tbar{background:var(--bad)}.toast.held .tbar{animation-play-state:paused!important}@keyframes tleft{to{transform:scaleX(0)}}
+.ttlp{min-width:0}.ttlp .seg{flex-wrap:wrap;max-width:100%}

@@ -54,6 +54,9 @@ let key = 1;
 /** Public domains at Webglobe have ids such as "c5"; they are drafted and published apart from the zones of BIND. */
 export const isPublic = zid => String(zid)[0] === "c";
 export const zoneById = zid => isPublic(zid) ? S.cloud.zones.find(z => z.id === zid) : S.zones.find(z => z.id === +zid);
+/** TTL chosen in the settings of the zone for new records. */
+export const prefill = zid => zoneById(zid)?.prefill || "";
+export const withTtl = (zid, o) => o.op === "add" && !o.ttl ? { ...o, ttl: prefill(zid) } : o;
 export const loadZone = zid => api(isPublic(zid) ? "/cloud/" + zid.slice(1) : "/zones/" + zid).then(z => { if (z.cloud) z.items.forEach(i => { known[i.id] = { fqdn: i.fqdn, rtype: i.rtype, rdata: i.rdata, ttl: i.ttl }; }); if (z.cloud) tidy(zid); return z; });
 const known = {}; // the value a change of a public record is made from; the server refuses the change when it is different meanwhile
 const save = () => { for (const k in S.draft) if (!S.draft[k].length) delete S.draft[k]; try { sessionStorage.draft = JSON.stringify(S.draft); } catch { /* private mode */ } S.draft = { ...S.draft }; notify(); };

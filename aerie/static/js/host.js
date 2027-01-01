@@ -2,7 +2,7 @@
 import { PlanBox } from "./ipam.js";
 import { html, useState, useEffect, useRef, Ico, Btn, Type, In, Sel, Layer, Note, Load, confirm, toast, fail } from "./ui.js";
 import { t, ago, nf } from "./i18n.js";
-import { S, api, set, can, go, openHost, stage, unstage, zoneOf, relName, draftRequest, clearDraft, refresh, loadDhcp } from "./state.js";
+import { withTtl, prefill, S, api, set, can, go, openHost, stage, unstage, zoneOf, relName, draftRequest, clearDraft, refresh, loadDhcp } from "./state.js";
 import { reverseName, ip6 } from "./rr.js";
 import { segText, utc, labelOf, big6, str6 } from "./network.js";
 import { split6 } from "./map.js";
@@ -32,7 +32,7 @@ export function useAddress(ip) {
   return d;
 }
 /** A new PTR record that translates an address back to a name. */
-export function ptrAdd(ip, target) { const rn = reverseName(ip), rz = zoneOf(rn); return rz ? [[rz.id, { op: "add", name: relName(rn, rz.name), rtype: "PTR", rdata: target, ttl: "", comment: "" }]] : []; }
+export function ptrAdd(ip, target) { const rn = reverseName(ip), rz = zoneOf(rn); return rz ? [[rz.id, withTtl(rz.id, { op: "add", name: relName(rn, rz.name), rtype: "PTR", rdata: target, ttl: "", comment: "" })]] : []; }
 export const ptrTo = (p, target) => [p.zone_id, { op: "update", id: p.id, key: p.key, name: p.name, ttl: p.ttl || "", rtype: "PTR", comment: p.comment || "", rdata: target }];
 const put = l => l.forEach(([z, o]) => stage(z, o.key ? o : (({ key, ...x }) => x)(o)));
 export const publishDraft = () => openReview({ request: draftRequest(), done: () => { clearDraft(); refresh(); } });
@@ -94,7 +94,7 @@ function Sheet({ d, preset, close, shut, move, dirty, undo }) {
   if (ed) {
     for (const x of rows) x.del ? ops.push([x.zone_id, { op: "delete", id: x.id, key: x.key }]) : chA(x) && ops.push([x.zone_id, { op: "update", id: x.id, key: x.key, name: x.name.trim(), ttl: x.ttl.trim(), rtype: A, rdata: x.rdata, comment: x.comment.trim() }]);
     for (const p of ptrs) gone(p) ? ops.push([p.zone_id, { op: "delete", id: p.id, key: p.key }]) : chP(p) && ops.push(ptrTo(p, goal(p) + "."));
-    for (const f of news) { const n = nf1(f), z = n && zoneOf(n); if (!n) continue; if (f.a && z) ops.push([z.id, { op: "add", name: relName(n, z.name), rtype: A, rdata: d.ip, ttl: f.ttl.trim(), comment: f.comment.trim() }]); if (f.ptr) ops.push(...ptrAdd(d.ip, n)); }
+    for (const f of news) { const n = nf1(f), z = n && zoneOf(n); if (!n) continue; if (f.a && z) ops.push([z.id, withTtl(z.id, { op: "add", name: relName(n, z.name), rtype: A, rdata: d.ip, ttl: f.ttl.trim(), comment: f.comment.trim() })]); if (f.ptr) ops.push(...ptrAdd(d.ip, n)); }
   }
   const offered = !used && news.length === 1 && news[0].name === sug, bad = live.some(errA) || plive.some(errP) || news.some(errN), n = ops.length; dirty.current = n > 0 && !offered;
   const save = pub => { if (bad || !n) return; put(ops); dirty.current = false; close(); pub ? publishDraft() : toast(t("Saved to the draft")); };

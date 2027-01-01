@@ -183,7 +183,8 @@ def bring(db: DB, domain: int, name: str, user: str) -> int:
 
 
 def listing(db: DB) -> list[dict]:
-    return [{**z, "id": f"c{z['id']}", "cloud": True, "type": "master"} for z in db.q("SELECT id, name, records, read_at, error FROM cloud_zones ORDER BY name")]
+    ttls = get(db, "ttls", {})
+    return [{**z, "id": f"c{z['id']}", "cloud": True, "type": "master", "prefill": ttls.get(PRE + z["name"], "")} for z in db.q("SELECT id, name, records, read_at, error FROM cloud_zones ORDER BY name")]
 
 
 def view(db: DB, z: dict) -> dict:
