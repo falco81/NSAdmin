@@ -1682,5 +1682,7 @@ export const CS = {
   "Type the name of the domain: {z}": "Napište jméno domény: {z}",
   "Web, mail and everything else on this domain can stop working for the whole internet.": "Web, pošta a všechno ostatní na této doméně může přestat fungovat pro celý internet.",
   "Yes, write it": "Ano, zapsat",
+  "Discard changes": "Zahodit změny",
+  "There is no difference to publish. The records at Webglobe already say the same, at most they are written in another way.": "Není co zveřejnit. Záznamy ve Webglobe už říkají totéž, nanejvýš jsou jinak zapsané.",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

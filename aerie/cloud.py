@@ -123,8 +123,13 @@ def ident(r: dict, ttl: bool = True) -> tuple:
     return (r["fqdn"].lower(), r["rtype"], r["canon"]) + ((r["ttl"],) if ttl else ())
 
 
+def shown(r: dict) -> str:
+    """An IPv6 address is shown in its short form, however Webglobe writes it. It is the same address."""
+    return r["canon"] if r["rtype"] == "AAAA" else r["rdata"]
+
+
 def public(r: dict) -> dict:
-    return {"id": f"w{r['id']}", "kind": "record", "origin": "", "inherits": False, "comment": "", "raw": "", **{k: r[k] for k in ("name", "fqdn", "rtype", "rdata", "ttl", "locked", "why")}}
+    return {"id": f"w{r['id']}", "kind": "record", "origin": "", "inherits": False, "comment": "", "raw": "", **{k: r[k] for k in ("name", "fqdn", "rtype", "ttl", "locked", "why")}, "rdata": shown(r)}
 
 
 # ------------------------------------------------------------------- local copy
@@ -194,7 +199,7 @@ def search(db: DB, q: str, limit: int = 40) -> list[dict]:
     out = []
     for z in db.q("SELECT id, name, data FROM cloud_zones ORDER BY name"):
         for r in records(json.loads(z["data"]), z["name"]):
-            if q in r["fqdn"].lower() or q in r["rdata"].lower():
+            if q in r["fqdn"].lower() or q in r["rdata"].lower() or q in r["canon"].lower():
                 out.append(public(r) | {"zone_id": f"c{z['id']}", "zone": z["name"], "cloud": True})
     return sorted(out, key=lambda r: (not r["fqdn"].lower().startswith(q), len(r["fqdn"])))[:limit]
 

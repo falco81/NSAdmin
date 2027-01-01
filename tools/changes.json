@@ -1,4 +1,12 @@
 {
+  "1.18.1": {
+    "en": [
+      "Public IPv6 addresses are shown in their short form, whatever way Webglobe writes them. Another spelling of the same address no longer stays in the draft as a change that cannot be published."
+    ],
+    "cs": [
+      "Veřejné adresy IPv6 se zobrazují ve zkráceném tvaru, ať je Webglobe zapisuje jakkoli. Jiný zápis téže adresy už nezůstává v návrhu jako změna, kterou nejde zveřejnit."
+    ]
+  },
   "1.18.0": {
     "en": [
       "Nothing scrolls sideways any more: long records, comparisons and files wrap, and on a phone tables fold into blocks.",

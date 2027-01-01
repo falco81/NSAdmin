@@ -73,6 +73,11 @@ ok("nothing to do", codes(put(12))[2] == [] and codes(put(12, ttl="10m"))[2] == 
 x = put(12, rdata="203.0.114.31"); F.zones[101]["records"][11]["data"] = "203.0.114.99"
 ok("changed there meanwhile", codes(x)[0] == {"moved"}); F.zones = start()
 
+F.zones[101]["records"][3]["data"] = "2001:db8:1:4:0:0:0:57"; r = next(r for r in cloud.records(C.zone(101), Z) if r["id"] == 4)
+ok("a long IPv6 address is shown short", cloud.public(r)["rdata"] == "2001:db8:1:4::57" and "0:0:0:57" in cloud.text([r], Z))
+short = {"fqdn": r["fqdn"], "rtype": "AAAA", "rdata": "2001:db8:1:4::57", "ttl": r["ttl"]}
+ok("another spelling is no change", codes({"op": "update", "id": "w4", "name": "@", "rtype": "AAAA", "rdata": "2001:DB8:1:4::57", "ttl": r["ttl"], "base": short}) == (set(), set(), []) and codes({"op": "delete", "id": "w4", "base": short})[2] == ["delete"]); F.zones = start()
+
 # publishing, with the database replaced by a variable
 saved = []
 

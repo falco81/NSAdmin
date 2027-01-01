@@ -54,12 +54,19 @@ let key = 1;
 /** Public domains at Webglobe have ids such as "c5"; they are drafted and published apart from the zones of BIND. */
 export const isPublic = zid => String(zid)[0] === "c";
 export const zoneById = zid => isPublic(zid) ? S.cloud.zones.find(z => z.id === zid) : S.zones.find(z => z.id === +zid);
-export const loadZone = zid => api(isPublic(zid) ? "/cloud/" + zid.slice(1) : "/zones/" + zid).then(z => { if (z.cloud) z.items.forEach(i => { known[i.id] = { fqdn: i.fqdn, rtype: i.rtype, rdata: i.rdata, ttl: i.ttl }; }); return z; });
+export const loadZone = zid => api(isPublic(zid) ? "/cloud/" + zid.slice(1) : "/zones/" + zid).then(z => { if (z.cloud) z.items.forEach(i => { known[i.id] = { fqdn: i.fqdn, rtype: i.rtype, rdata: i.rdata, ttl: i.ttl }; }); if (z.cloud) tidy(zid); return z; });
 const known = {}; // the value a change of a public record is made from; the server refuses the change when it is different meanwhile
 const save = () => { for (const k in S.draft) if (!S.draft[k].length) delete S.draft[k]; try { sessionStorage.draft = JSON.stringify(S.draft); } catch { /* private mode */ } S.draft = { ...S.draft }; notify(); };
 export const ops = zid => S.draft[zid] || [];
 export const draftCount = () => Object.values(S.draft).reduce((n, l) => n + l.length, 0);
 export const draftZones = pub => Object.keys(S.draft).filter(k => isPublic(k) === !!pub);
+/** Whether a change of a public record says the same as the record does: another spelling of an address is no change in DNS. */
+const noop = (zid, o) => {
+  if (o.op !== "update" || !o.base) return false;
+  const z = zoneById(zid)?.name, b = o.base, full = n => (!n || n === "@" ? z + "." : n.endsWith(".") ? n : `${n}.${z}.`).toLowerCase(), v = x => { if (b.rtype !== "AAAA") return x; try { return new URL(`http://[${x.trim()}]/`).hostname; } catch { return x; } };
+  return !!z && o.rtype === b.rtype && full(o.name) === b.fqdn.toLowerCase() && String(o.ttl || "") === String(b.ttl || "") && v(o.rdata) === v(b.rdata);
+};
+function tidy(zid) { const l = S.draft[zid]; if (!isPublic(zid) || !l) return; const k = l.filter(o => !noop(zid, o)); if (k.length !== l.length) { S.draft[zid] = k; save(); } }
 /** Merges an operation into the draft: editing an added record changes the addition, and so on. */
 export function stage(zid, op) {
   const l = (S.draft[zid] || []).slice();
@@ -71,7 +78,7 @@ export function stage(zid, op) {
     else if (i < 0) l.push(op);
     else l[i] = op.op === "delete" ? op : { ...l[i], ...op, op: "update" };
   }
-  S.draft[zid] = l; save();
+  S.draft[zid] = l; save(); tidy(zid);
 }
 export function unstage(zid, o) { S.draft[zid] = (S.draft[zid] || []).filter(x => o.key ? x.key !== o.key : x.id !== o.id); save(); }
 /** Without an id the draft of all local zones. */
