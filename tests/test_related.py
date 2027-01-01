@@ -43,6 +43,10 @@ twice = related.find(rows + [{**rows[4], "id": 99}], [rows[4]])
 ok("the same address written twice", [r["on"] for r in twice if r["id"] == 12] == [False] and any(r["id"] == 99 for r in twice), twice)
 ok("unpublished", [r["id"] for r in related.find(rows, [{"id": None, "zone": Z, "fqdn": "h2.sub.example.net", "rtype": "TXT", "rdata": '"q"'}])] == [15])
 ok("broken values", related.find([{**rows[0], "id": 200, "rtype": "SRV", "rdata": ""}], [{"id": None, "zone": Z, "fqdn": "a.example.net", "rtype": "A", "rdata": ""}]) == [])
+more = rows + [{**rows[10], "id": 101, "rtype": "AAAA", "rdata": "2001:db8::2"}, {**rows[13], "id": 102, "name": "2", "fqdn": "2" + ".0" * 23 + "." + R6 + ".", "rdata": "old.example.net."},
+               {**rows[14], "id": 103, "rtype": "AAAA", "rdata": "2001:db8::2"}]
+g = {r["id"]: (r["why"], r["on"], r["parent"]) for r in related.find(more, [rows[4]])}
+ok("everything on the second address of another name", g[101] == ("address", False, 11) and g[102] == g[103] == ("address", False, 101), g)
 m = related.merged(rows, {"1": [{"op": "delete", "id": 11}, {"op": "update", "id": 8, "name": "web", "rtype": "CNAME", "rdata": "h2.sub"}, {"op": "add", "key": "n1", "name": "fresh", "rtype": "A", "rdata": "192.0.2.5"}]})
 g = {r["id"]: r for r in related.find(m, [rows[4]])}
 ok("the draft counts", 11 not in g and 8 not in g and g["n1"]["key"] == "n1" and g["n1"]["fqdn"] == "fresh.example.net." and g[13]["why"] == "address", g)

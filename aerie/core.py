@@ -7,10 +7,11 @@ import ipaddress
 import json
 import os
 import re
+import time
 
 from . import agent, conffile
 from .config import cfg
-from .store import DB
+from .store import DB, version_text
 from .zonefile import Zone, ZoneError, absolute, dotted
 
 BUILTIN_FILES = ("named.rfc1912.zones",)
@@ -73,7 +74,95 @@ def sync(db: DB, user: str, source: str = "manual", message: str = "", snap: dic
             db.version(change, d["path"], k["kind"], k["encoding"], "", None, db.render(k))
             db.x("DELETE FROM files WHERE id=%s", k["id"])
     db.rebuild_zones(snap["directory"], resolve)
+    _serials(db, {d["path"]: (known.get(d["path"]), d) for d in diff if d["kind"] == "zone"})
     return {"changed": diff, "problems": snap["problems"], "change": change}
+
+
+def _serials(db: DB, diff: dict) -> None:
+    """Remembers zones edited in their files whose serial stayed the same. Other servers would not notice such a change."""
+    was = set(unraised(db))
+    now = set(was)
+    for path, (old, d) in diff.items():
+        serials = [Zone(version_text(v), old["zone"]).serial for v in db.q("SELECT * FROM versions WHERE path=%s ORDER BY id DESC LIMIT 2", path)] if old and d["state"] == "changed" else []
+        (now.add if len(serials) == 2 and serials[0] == serials[1] else now.discard)(path)
+    if now != was:
+        db.x("REPLACE INTO settings (k, v) VALUES ('unraised', %s)", json.dumps(sorted(now)))
+
+
+def unraised(db: DB) -> list[str]:
+    r = db.one("SELECT v FROM settings WHERE k='unraised'")
+    return json.loads(r["v"]) if r else []
+
+
+def lock(db: DB, wait: int = 0) -> bool:
+    """One reader or writer of the files at a time, also across processes. It ends with the connection or unlock()."""
+    got = bool(db.one("SELECT GET_LOCK('aerie_files', %s) ok", wait)["ok"])
+    db.conn.commit()                                            # what others stored meanwhile must be visible
+    return got
+
+
+def unlock(db: DB) -> None:
+    db.conn.commit()
+    db.one("SELECT RELEASE_LOCK('aerie_files') ok")
+
+
+_refused: dict = {"key": None, "lines": []}
+
+
+def dynamic_zones(db: DB) -> list[dict]:
+    zs = [dict(z, options=json.loads(z["options"])) for z in db.q("SELECT z.*, f.path fpath FROM zones z JOIN files f ON f.id=z.file_id WHERE z.type='master'")]
+    return [z for z in zs if conffile.has_dynamic(z["options"])]
+
+
+def absorb(db: DB, flush: bool = False) -> dict:
+    """Loads edits made on the server by hand or by BIND. The caller holds the lock.
+
+    Nothing is loaded while BIND would refuse the files, so a half finished edit waits."""
+    dyn = dynamic_zones(db)
+    if flush:
+        for z in dyn:                                           # BIND keeps dynamic updates in a journal and writes the file later
+            agent.call("rndc", args=["sync", z["name"], *([z["klass"], z["view"]] if z["view"] else [])])
+    snap = agent.call("snapshot")
+    diff = drift(db, snap)
+    if not diff:
+        _refused.update(key=None, lines=[])
+        return {"drift": [], "problems": snap["problems"], "snap": snap}
+    key = sorted((f["path"], f["sha"]) for f in snap["files"])
+    if key != _refused["key"]:
+        r = agent.call("check")
+        if r["ok"]:
+            by_bind = {z["fpath"] for z in dyn}
+            s = sync(db, "BIND" if all(d["path"] in by_bind for d in diff) else "server", "manual", "", snap)
+            db.conn.commit()
+            return {"drift": [], "problems": s["problems"], "snap": snap}
+        _refused.update(key=key, lines=r["lines"])
+    return {"drift": diff, "problems": snap["problems"], "snap": snap, "refused": _refused["lines"]}
+
+
+def watcher() -> None:
+    """Follows the files, so that edits made on the server appear without anybody asking for them."""
+    from .store import connect
+    n = 0
+    while True:
+        try:
+            with connect() as db:
+                if lock(db):
+                    absorb(db, flush=n % 4 == 0)
+        except Exception as e:                                  # noqa: BLE001
+            print("watcher:", e, flush=True)
+        n += 1
+        time.sleep(15)
+
+
+def raise_serials(db: DB, user: str) -> dict:
+    """Zones edited by hand without a new serial get one, and BIND loads everything again."""
+    lock(db, 20)
+    absorb(db, True)
+    paths = unraised(db)
+    ids = [z["id"] for z in db.q("SELECT z.id, f.path, f.writable FROM zones z JOIN files f ON f.id=z.file_id WHERE z.type='master' ORDER BY z.id") if z["path"] in paths and z["writable"]]
+    r = publish(db, {"zones": {i: {"bump": True} for i in ids}}, user) if ids else {"files": []}
+    db.x("REPLACE INTO settings (k, v) VALUES ('unraised', '[]')")
+    return r | {"reload": agent.call("reload")}
 
 
 def write_from_db(db: DB, user: str, paths: list[str]) -> dict:
@@ -227,7 +316,7 @@ def plan(db: DB, req: dict) -> dict:
                 raise ZoneError("the zone must contain a SOA record")
         else:
             doc.apply(ch.get("ops", []))
-        if doc.text() == old[z["fpath"]]:
+        if doc.text() == old[z["fpath"]] and not ch.get("bump"):
             continue
         if doc.serial == serial:
             doc.bump_serial()
@@ -300,7 +389,14 @@ def plan(db: DB, req: dict) -> dict:
                 t.encode("latin-1")
             except UnicodeEncodeError:
                 enc[p] = "utf-8"
-    return {"files": changed, "old": old, "enc": enc, "touched": touched, "freeze": freeze, "conf": conf_changed,
+    own, flush = [], []
+    if conf_changed:
+        dyn = {(z["name"], z["klass"], z["view"]) for z in dynamic_zones(db)}
+        flush = [{"name": n, "klass": k, "view": v} for n, k, v in sorted(dyn)]
+        for path in files | new:
+            if files.get(path, {}).get("kind") == "conf":
+                own += [resolve(z["file"], zone_dir) for z in conffile.zones(text_of(path)) if z["type"] == "master" and z["file"] and conffile.has_dynamic(z["options"])]
+    return {"files": changed, "old": old, "enc": enc, "touched": touched, "freeze": freeze, "own": own, "flush": flush, "conf": conf_changed,
             "checks": [c for c in checks if c[1] in changed], "delete": deletes, "directory": zone_dir}
 
 
@@ -313,8 +409,10 @@ def ensure_no_drift(db: DB, paths, snap: dict) -> None:
 
 
 def preview(db: DB, req: dict) -> dict:
+    lock(db, 20)
+    snap = absorb(db, True)["snap"]
     p = plan(db, req)
-    ensure_no_drift(db, p["files"], agent.call("snapshot"))
+    ensure_no_drift(db, p["files"], snap)
     checks = []
     for name, path in p["checks"]:
         r = agent.call("check_zone", name=name, content=p["files"][path], encoding=p["enc"][path])
@@ -329,10 +427,11 @@ def preview(db: DB, req: dict) -> dict:
 
 
 def publish(db: DB, req: dict, user: str, source: str = "ui") -> dict:
+    lock(db, 20)
+    snap = absorb(db, True)["snap"]
     p = plan(db, req)
     if not p["files"] and not p["delete"]:
         return {"files": [], "reload": {"ok": True, "output": ""}, "check": []}
-    snap = agent.call("snapshot")
     ensure_no_drift(db, p["files"], snap)
     known = db.files()
     message = (req.get("message") or "").strip()
@@ -348,10 +447,12 @@ def publish(db: DB, req: dict, user: str, source: str = "ui") -> dict:
         db.version(change, path, k["kind"], k["encoding"], "", None, db.render(k))
         db.x("DELETE FROM files WHERE id=%s", k["id"])
     db.rebuild_zones(p["directory"], resolve)
+    left = [x for x in unraised(db) if x not in p["files"]]
+    db.x("REPLACE INTO settings (k, v) VALUES ('unraised', %s)", json.dumps(left))
     # the database transaction is committed only after the files are safely in place
     res = agent.call("apply", files={f: {"content": t, "encoding": p["enc"][f], "expect": known[f]["sha"] if f in known else None}
                                      for f, t in p["files"].items()},
-                     delete=p["delete"], freeze=p["freeze"], reload="all" if p["conf"] else p["touched"])
+                     delete=p["delete"], freeze=p["freeze"], own=p["own"], flush=p["flush"], reload="all" if p["conf"] else p["touched"])
     return {"files": list(p["files"]), "change": change, **res}
 
 

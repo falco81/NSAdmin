@@ -14,9 +14,29 @@ from .zonefile import Zone, ZoneError
 R, G, Y, B, D, N = ("\033[31m", "\033[32m", "\033[33m", "\033[1m", "\033[2m", "\033[0m") if sys.stdout.isatty() else ("",) * 6
 
 
+def hold():
+    """Keeps the web from loading the files while this script is in the middle of its work. Works without the database too."""
+    try:
+        from . import core, store
+        st = store.connect()
+        core.lock(st.__enter__(), 30)
+        return st
+    except Exception:                                           # noqa: BLE001
+        return None
+
+
 def main() -> int:
+    held = hold() if os.geteuid() == 0 else None
+    try:
+        return work()
+    finally:
+        if held:
+            held.__exit__(None, None, None)
+
+
+def work() -> int:
     ap = argparse.ArgumentParser(prog="update", description="Raises zone serials, reloads BIND and synchronises the database.")
-    ap.add_argument("-c", "--changed", action="store_true", help="raise the serial only in zones that differ from the database")
+    ap.add_argument("-c", "--changed", action="store_true", help="raise the serial only in zones edited since their last serial")
     ap.add_argument("-n", "--no-bump", action="store_true", help="keep serials as they are")
     ap.add_argument("-m", "--message", default="", help="note stored in the change history")
     ap.add_argument("-q", "--quiet", action="store_true", help="print errors only")
@@ -41,7 +61,7 @@ def main() -> int:
             try:
                 from . import core, store
                 with store.connect() as db:
-                    only = {d["path"] for d in core.drift(db, agent.snapshot())}
+                    only = {d["path"] for d in core.drift(db, agent.snapshot())} | set(core.unraised(db))
             except Exception as e:                              # noqa: BLE001
                 print(f"{Y}Database is not available ({e}), raising all serials.{N}", file=sys.stderr)
         snap = {f["path"]: f for f in agent.snapshot()["files"] if f["kind"] == "zone" and f["writable"]}

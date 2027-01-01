@@ -12,7 +12,7 @@ from pymysql.cursors import DictCursor
 
 from . import conffile
 from .config import cfg
-from .zonefile import Zone
+from .zonefile import Zone, qualify
 
 SCHEMA = [
     """CREATE TABLE IF NOT EXISTS files (
@@ -169,8 +169,8 @@ class DB:
                          path, kind, zone, encoding, sha, writable, pos or 0)
         if kind == "zone":
             z = Zone(text, zone)
-            new = [(i.kind, i.raw, i.name, i.fqdn, i.ttl, i.klass, i.rtype, i.rdata, i.comment) for i in z.items]
-            self._sync_rows("records", fid, ["kind", "raw", "name", "fqdn", "ttl", "klass", "rtype", "rdata", "comment"], new, 1)
+            new = [(i.kind, i.raw, i.name, i.fqdn, i.ttl, i.klass, i.rtype, i.value(z.zone), i.comment) for i in z.items]
+            self._sync_rows("records", fid, ["kind", "raw", "name", "fqdn", "ttl", "klass", "rtype", "rdata", "comment"], new, 1, z.zone)
         else:
             try:
                 ch = conffile.chunks(text)
@@ -182,12 +182,42 @@ class DB:
             raise RuntimeError(f"{path}: the database would not reproduce the file exactly")
         return fid
 
-    def _sync_rows(self, table: str, fid: int, cols: list[str], new: list[tuple], rawcol: int) -> None:
-        """Updates rows so unchanged and edited lines keep their ids."""
-        old = self.q(f"SELECT id, pos, raw FROM {table} WHERE file_id=%s ORDER BY pos", fid)
+    def _sync_rows(self, table: str, fid: int, cols: list[str], new: list[tuple], rawcol: int, zone: str = "") -> None:
+        """Updates rows so unchanged and edited lines keep their ids.
+
+        An id must never move to a different record, unpublished changes refer to it. BIND sorts and rewrites the files of dynamic zones."""
+        old = self.q(f"SELECT id, pos, raw{', kind, fqdn, rtype, rdata' if zone else ''} FROM {table} WHERE file_id=%s ORDER BY pos", fid)
         sm = difflib.SequenceMatcher(None, [r["raw"] for r in old], [r[rawcol] for r in new], autojunk=False)
         gone, upd, ins = [], [], []
-        for tag, a1, a2, b1, b2 in sm.get_opcodes():
+        if zone:
+            def same(kind, fqdn, rtype, rdata):
+                return (fqdn.lower(), rtype, "" if rtype == "SOA" else qualify(rtype, rdata, zone).lower()) if kind == "record" else None
+            pair, left = {}, {}
+            blocks = [(a1, a2, b1, b2) for tag, a1, a2, b1, b2 in sm.get_opcodes() if tag != "equal" or pair.update(zip(range(b1, b2), range(a1, a2)))]
+            for a1, a2, _, _ in blocks:
+                for a in range(a1, a2):
+                    left.setdefault(same(*(old[a][k] for k in ("kind", "fqdn", "rtype", "rdata"))), []).append(a)
+            left.pop(None, None)
+            for _, _, b1, b2 in blocks:                         # the same record elsewhere or written differently
+                for b in range(b1, b2):
+                    if l := left.get(same(new[b][0], new[b][3], new[b][6], new[b][7])):
+                        pair[b] = l.pop(0)
+            used = set(pair.values())
+            for a1, a2, b1, b2 in blocks:                       # an edited line
+                for a, b in zip(range(a1, a2), range(b1, b2)):
+                    o, n = old[a], new[b]
+                    if a not in used and b not in pair and o["kind"] == n[0] and (o["kind"] != "record" or o["rtype"] == n[6] and (
+                            o["fqdn"].lower() == n[3].lower() or o["rdata"] == n[7]) or o["fqdn"].lower() == n[3].lower() and o["rdata"] == n[7]):
+                        pair[b] = a
+                        used.add(a)
+            gone = [(o["id"],) for a, o in enumerate(old) if a not in used]
+            for b, n in enumerate(new):
+                if b in pair:
+                    upd.append((*n, b, old[pair[b]]["id"]))
+                else:
+                    ins.append((fid, b, *n))
+            sm = None
+        for tag, a1, a2, b1, b2 in sm.get_opcodes() if sm else []:
             for k in range(max(a2 - a1, b2 - b1)):
                 a, b = a1 + k, b1 + k
                 if a < a2 and b < b2:

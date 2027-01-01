@@ -1,4 +1,22 @@
 {
+  "1.15.0": {
+    "en": [
+      "TSIG keys for dynamic updates: a zone has a new panel in its Settings, where a key is generated, limited to the whole zone, to certificates or to chosen names, tried and removed. All keys are in Server configuration, tab TSIG keys.",
+      "A key can be exported at any time for nsupdate, Certbot, acme.sh, Traefik and lego, Kea, ISC DHCP or as plain text.",
+      "Edits made on the server load by themselves: changed records, new zones and named.conf. Edits that BIND would refuse wait until they are repaired.",
+      "When a zone was edited by hand and its serial was not raised, a button raises it and loads the zone into BIND.",
+      "Zones changed by BIND itself are safe to edit in the web: the newest updates are read first and never overwritten.",
+      "Deleting a record also lists what is on the IPv6 address of the other names."
+    ],
+    "cs": [
+      "TSIG klíče pro dynamické aktualizace: zóna má v Nastavení nový panel, kde klíč vygenerujete, omezíte na celou zónu, certifikáty nebo vybraná jména, vyzkoušíte a odeberete. Všechny klíče jsou v Konfiguraci serveru na záložce TSIG klíče.",
+      "Klíč jde kdykoliv exportovat pro nsupdate, Certbot, acme.sh, Traefik a lego, Kea, ISC DHCP nebo jako prostý text.",
+      "Úpravy provedené na serveru se načtou samy: změněné záznamy, nové zóny i named.conf. Úpravy, které by BIND odmítl, počkají na opravu.",
+      "Když někdo upraví zónu ručně a nezvedne sériové číslo, tlačítko ho zvedne a zónu načte do BINDu.",
+      "Zóny, které mění sám BIND, jde bezpečně upravovat i ve webu: nejdřív se načtou nejnovější změny a nikdy se nepřepíšou.",
+      "Při mazání záznamu je vidět i to, co je na IPv6 adrese dalších jmen."
+    ]
+  },
   "1.14.0": {
     "en": [
       "Changes waiting in the draft are visible everywhere before they are published: in the search, on the overview, in address maps, in the IP plan, among devices and leases and in the panel of an address.",

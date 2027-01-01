@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, conffile, core, dhcp, ipam, qlog, release, related, remote, routeros, scan, targets, tools, updates
+from . import __version__, agent, backup as backups, conffile, core, dhcp, ipam, keys, qlog, release, related, remote, routeros, scan, targets, tools, updates
 from .config import cfg
 from .store import connect, version_text
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
@@ -125,7 +125,7 @@ def api(role: str | None = "viewer", body: bool = False):
                 return js({"error": m, **({"code": "drift"} if m.startswith("conflict:") else {})}, 409 if m.startswith("conflict:") else 422)
             except routeros.Untrusted as e:
                 return js({"error": str(e), "code": "untrusted", "cert": e.cert, "changed": e.changed}, 409)
-            except (ZoneError, ipam.IpamError, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
+            except (ZoneError, ipam.IpamError, keys.KeyError_, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
                 return js({"error": str(e)}, 422)
             except (KeyError, TypeError) as e:
                 import traceback
@@ -290,13 +290,18 @@ def zones(req):
 def zone_get(req):
     with connect() as db:
         z = core.zone_row(db, req.path_params["id"])
+        if z["fpath"] and conffile.has_dynamic(z["options"]):
+            if core.lock(db):
+                core.absorb(db, True)
+            core.unlock(db)
+            z = core.zone_row(db, z["id"])
         out = {k: z[k] for k in ("id", "name", "view", "klass", "type", "file", "fpath", "cpath", "serial", "options", "path")}
         out["secondaries"] = core.secondaries(z["options"]) if z["type"] == "master" else []
         out["editable"] = False
         if z["fpath"]:
             f = db.files()[z["fpath"]]
             doc = db.load_zone(f)
-            out.update(sha=f["sha"], items=[i.public() for i in doc.items], editable=bool(f["writable"]) and z["type"] == "master")
+            out.update(sha=f["sha"], items=[i.public(doc.zone) for i in doc.items], editable=bool(f["writable"]) and z["type"] == "master")
         out["conf_sha"] = db.files()[z["cpath"]]["sha"]
         if ROLES[req.state.user["role"]] < 2:
             out.pop("options"), out.pop("path")
@@ -312,7 +317,7 @@ def zone_text(req):
     if z["type"] in ("slave", "mirror") and z["file"]:
         r = agent.call("dump_zone", zone={"name": z["name"], "file": z["file"]})
         doc = Zone(r["text"], z["name"])
-        return {"text": r["text"], "items": [dict(i.public(), id=k) for k, i in enumerate(doc.items)], "readonly": True}
+        return {"text": r["text"], "items": [dict(i.public(doc.zone), id=k) for k, i in enumerate(doc.items)], "readonly": True}
     raise ApiError("this zone type has no records here", 404)
 
 
@@ -343,21 +348,29 @@ def publish(req, d):
 @api()
 def drift(req):
     with connect() as db:
-        snap = agent.call("snapshot")
-        res = core.drift(db, snap)
+        r = core.absorb(db) if core.lock(db) else {"drift": [], "problems": [], "snap": {"files": []}}
+        core.unlock(db)
+        res, snap = r["drift"], r["snap"]
         known, disk = db.files(), {f["path"]: f for f in snap["files"]}
         full = req.query_params.get("full") and ROLES[req.state.user["role"]] >= 1
         for d in res:
             if full and (d["kind"] == "zone" or req.state.user["role"] == "admin"):
                 old = db.render(known[d["path"]]) if d["path"] in known else ""
                 d["diff"] = core.udiff(old, disk[d["path"]]["content"] if d["path"] in disk else "", d["path"])
-        return {"drift": res, "problems": snap["problems"], "backup": req.state.user["role"] == "admin" and remote.trouble(db)}
+        last = db.one("SELECT id, user FROM changes ORDER BY id DESC LIMIT 1") or {"id": 0, "user": ""}
+        wait = [z for z in db.q("SELECT z.id, z.name, f.path FROM zones z JOIN files f ON f.id=z.file_id WHERE z.type='master' ORDER BY z.pos") if z["path"] in core.unraised(db)]
+        return {"drift": res, "problems": r["problems"], "refused": r.get("refused", []), "change": last["id"], "by": last["user"], "raise": wait,
+                "conf_newer": req.state.user["role"] == "admin" and bool(agent.call("info").get("conf_newer")), "backup": req.state.user["role"] == "admin" and remote.trouble(db)}
 
 
 @api("editor", body=True)
 def drift_solve(req, d):
     u = req.state.user["name"]
     with connect() as db:
+        if d.get("keep") == "raise":
+            db.audit(u, client_ip(req), "serials.raise")
+            return core.raise_serials(db, u)
+        core.lock(db, 20)
         if d.get("keep") == "disk":
             r = core.sync(db, u, "manual", d.get("message", ""))
         elif d.get("keep") == "db":
@@ -423,6 +436,44 @@ def conf(req):
                     tr = []
                 out.append({"path": f["path"], "sha": f["sha"], "writable": bool(f["writable"]), "text": t, "tree": tr})
         return {"files": out, "main": cfg.named_conf}
+
+
+# --------------------------------------------------------------- TSIG keys
+
+@api("admin")
+def keys_view(req):
+    with connect() as db:
+        return keys.overview(db)
+
+
+@api("admin", body=True)
+def keys_change(req, d):
+    """Creates, grants, revokes, replaces or removes a key; `preview` only shows the change."""
+    u = req.state.user["name"]
+    with connect() as db:
+        core.lock(db, 20)
+        core.absorb(db, True)
+        r = keys.request(db, d)
+        if d.get("preview"):
+            return core.preview(db, r)
+        r["message"] = d.get("message") or ""
+        db.audit(u, client_ip(req), "key." + d["action"], str(d.get("name", ""))[:200])
+        return core.publish(db, r, u)
+
+
+@api("admin", body=True)
+def keys_export(req, d):
+    with connect() as db:
+        r = keys.secret(db, d["name"], d.get("view", ""))
+        db.audit(req.state.user["name"], client_ip(req), "key.export", r["name"])
+        return r
+
+
+@api("admin", body=True)
+def keys_try(req, d):
+    with connect() as db:
+        k, z = keys.secret(db, d["name"], d.get("view", "")), core.zone_row(db, d["zone_id"])
+    return keys.attempt(k, z["name"])
 
 
 @api()
@@ -1475,6 +1526,7 @@ def R(p, f, *m):
 
 @contextlib.asynccontextmanager
 async def lifespan(_):
+    threading.Thread(target=core.watcher, daemon=True, name="files").start()
     threading.Thread(target=sampler, daemon=True, name="sampler").start()
     threading.Thread(target=dhcp.poller, daemon=True, name="mikrotik").start()
     threading.Thread(target=backups.scheduler, daemon=True, name="backup").start()
@@ -1491,7 +1543,7 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/related", related_records, "POST"), R("/published", published, "POST"), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
-    R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
+    R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/keys", keys_view), R("/keys", keys_change, "POST"), R("/keys/export", keys_export, "POST"), R("/keys/try", keys_try, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
     R("/search", search), R("/names", names), R("/types", rrtypes_used), R("/conf", conf), R("/grammar", grammar),
     R("/history", history), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
     R("/backups", backup_list), R("/backups", backup_settings, "POST"), R("/backups/run", backup_run, "POST"), R("/backups/{name}", backup_download),

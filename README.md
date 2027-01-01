@@ -102,23 +102,31 @@ DNS files stay as they are and the original `/var/named/update` comes back. If p
 
 ## Editing by hand
 
-Edit the files as you always did, then run:
+Both directions work at any time. Edit the zone files, add zones or change `named.conf` as you always did. The web notices it within a few seconds, loads the change and keeps the previous text in the history. An edit that BIND would refuse is not loaded until it is repaired.
+
+To raise the serials and give the change to BIND, run:
 
 ```bash
 /var/named/update
 ```
 
-It checks the zones, raises serials, loads them into BIND and stores them in the database. Until you run it, the web shows the difference and overwrites nothing.
+The web offers the same with one button when it finds a zone that was edited without a new serial.
 
 | Command | What it does |
 |---|---|
 | `/var/named/update` | raises the serial in all zones |
-| `/var/named/update --changed` | raises the serial only in changed zones |
+| `/var/named/update --changed` | raises the serial only in zones edited since their last serial |
 | `/var/named/update --no-bump` | leaves serials alone |
 | `/var/named/update -m "text"` | adds a note to the history |
 | `aerie status` | shows differences between files and the database |
 | `aerie passwd admin` | sets a new password, also a forgotten one |
 | `journalctl -u aerie-web -u aerie-agent` | shows the application log |
+
+## Dynamic updates
+
+Certbot, Traefik, a DHCP server or a router can change records by themselves when they have a TSIG key. Open a zone, tab Settings, and click **Add a key**. The key may change the whole zone, only TXT records for certificates, or only names you choose. It can be exported for the common programs at any time. All keys of the server are in Server configuration, tab TSIG keys.
+
+BIND then writes the file of that zone by itself, sorts it and drops comments. Edit such a zone in the web, or in the file between `rndc freeze ZONE` and `rndc thaw ZONE`. Every export of a key is written to the audit log.
 
 ## How it works
 

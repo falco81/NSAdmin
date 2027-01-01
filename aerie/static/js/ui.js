@@ -95,11 +95,11 @@ export function Code({ v, set, readonly }) {
   }}></textarea></div>`;
 }
 /** Editable list of addresses, networks or names. */
-export function Chips({ v, set, suggest = [], label }) {
+export function Chips({ v, set, suggest = [], label, ph }) {
   const [x, setX] = useState(""); const [id] = useState(() => "dl" + ++uid);
   const add = s => { const p = s.split(/[\s;,]+/).filter(Boolean); if (p.length) set([...v, ...p.filter(y => !v.includes(y))]); setX(""); };
   return html`<div class="chips">${v.map((c, i) => html`<span key=${c}>${c}<button type="button" aria-label=${t("Remove {x}", { x: c })} onClick=${() => set(v.filter((_, k) => k !== i))}>×</button></span>`)}
-    <input list=${id} aria-label=${label} value=${x} placeholder=${v.length ? "" : t("Address, network or list")} onInput=${e => { const s = e.target.value; /[\s;,]$/.test(s) ? add(s) : setX(s); }} onBlur=${() => add(x)}
+    <input list=${id} aria-label=${label} value=${x} placeholder=${v.length ? "" : ph ?? t("Address, network or list")} onInput=${e => { const s = e.target.value; /[\s;,]$/.test(s) ? add(s) : setX(s); }} onBlur=${() => add(x)}
       onKeyDown=${e => { if (e.key === "Enter") { e.preventDefault(); add(x); } if (e.key === "Backspace" && !x && v.length) set(v.slice(0, -1)); }}/><datalist id=${id}>${suggest.filter(s => !v.includes(s)).map(s => html`<option value=${s}/>`)}</datalist></div>`;
 }
 export const copy = async s => { try { await navigator.clipboard.writeText(s); toast(t("Copied")); } catch { fail(t("The browser did not allow copying")); } };

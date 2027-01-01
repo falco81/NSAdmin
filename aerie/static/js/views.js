@@ -8,6 +8,7 @@ import { FAMILIES, family, RR, rrInfo } from "./rr.js";
 import { openEditor } from "./editor.js";
 import { askDelete } from "./remove.js";
 import { openReview } from "./review.js";
+import { ZoneKeys } from "./keys.js";
 import { Mikrotik } from "./dhcp.js";
 import { Update } from "./update.js";
 import { ScanSettings } from "./scan.js";
@@ -156,7 +157,7 @@ function ZoneSettings({ z, onDelete }) {
   const s = useApi(async () => { const [c, g] = await Promise.all([api("/conf"), grammar()]); return { files: c.files, g }; }, [S.rev, z.id]);
   return html`<${State} s=${s}>${() => { const { files, g } = s.data, file = files.find(f => f.path === z.cpath); let st = { kids: file.tree }; for (const p of z.path) st = st?.kids?.[p]; const k = { master: "primary", slave: "secondary" }[z.type] || z.type, gg = { type: { type: "text", syntax: "type <kind>", en: "Kind of the zone.", cs: "Druh zóny." }, masters: g.zones[k]?.primaries && { ...g.zones[k].primaries, syntax: g.zones[k].primaries.syntax.replace("primaries", "masters") }, ...g.zones[k] }; for (const x in gg) if (!gg[x]) delete gg[x];
     if (!st || st.words?.[1]?.toLowerCase() !== z.name.toLowerCase()) return html`<${Load}/>`;
-    return html`<${BlockEditor} file=${file} path=${z.path} stmt=${st} g=${gg} acls=${aclNames(files)} reload=${refresh}/><div class="panel"><div class="item"><div class="grow"><b>${t("Remove this zone")}</b><p class="dim small">${t("BIND stops serving it. You can keep or delete its file.")}</p></div><${Btn} kind="danger" icon="trash-2" onClick=${onDelete}>${t("Remove zone")}</${Btn}></div></div>`; }}</${State}>`;
+    return html`${z.type === "master" && html`<${ZoneKeys} z=${z}/>`}<${BlockEditor} file=${file} path=${z.path} stmt=${st} g=${gg} acls=${aclNames(files)} reload=${refresh}/><div class="panel"><div class="item"><div class="grow"><b>${t("Remove this zone")}</b><p class="dim small">${t("BIND stops serving it. You can keep or delete its file.")}</p></div><${Btn} kind="danger" icon="trash-2" onClick=${onDelete}>${t("Remove zone")}</${Btn}></div></div>`; }}</${State}>`;
 }
 function DeleteZone({ z, close }) { const [f, sf] = useState(false); return html`<${Layer} title=${t("Remove {z}?", { z: niceZone(z) || z.name })} width=${500} close=${close} foot=${html`<span class="grow"></span><${Btn} onClick=${close}>${t("Cancel")}</${Btn}><${Btn} kind="danger" onClick=${() => { close(); clearDraft(z.id); openReview({ request: { remove: [{ id: z.id, delete_file: f }] }, done: () => { go("/zones"); refresh(); } }); }}>${t("Review")}</${Btn}>`}><p class="dim">${t("You will see the exact change before it is made.")}</p>${z.fpath && html`<${Check} v=${f} set=${sf}>${t("Also delete the file {f}. Its content stays in the history.", { f: z.fpath })}</${Check}>`}</${Layer}>`; }
 function ZoneState({ z }) {

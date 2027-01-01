@@ -1,7 +1,8 @@
 // API access, navigation and the draft of unpublished record changes.
 import { t } from "./i18n.js";
+import { toast } from "./ui.js";
 const subs = new Set();
-export const S = { me: null, draft: load(), olds: {}, drift: [], problems: [], dhcp: null, used: {}, zones: [], editor: null, host: null, review: null, palette: false, rev: 0, menu: false };
+export const S = { me: null, draft: load(), olds: {}, drift: [], refused: [], raise: [], confNewer: false, problems: [], dhcp: null, used: {}, zones: [], editor: null, host: null, review: null, palette: false, rev: 0, menu: false };
 /** Opens everything about one address; `name` is offered when it has none yet. */
 export const openHost = (ip, name = "") => set({ host: { ip, name, k: Date.now() } });
 export const notify = () => subs.forEach(f => f());
@@ -33,9 +34,11 @@ const ERR = ["the signature does not match the key of this application, nothing 
 const PREFIX = ["this zone is not in the backup", "BIND cannot read this zone", "the name of the server is not in DNS", "the server refused the account", "the transfer failed", "the certificate of the server is not trusted", "the account aerie may not write to this folder"];
 export const translateError = m => !m ? "" : ERR.includes(m) || ROUTER.includes(m) ? t(m[0].toUpperCase() + m.slice(1)) : PREFIX.some(p => m.startsWith(p + ":")) ? t(m[0].toUpperCase() + m.slice(1, m.indexOf(":"))) + m.slice(m.indexOf(":")) : m.replace(/^the update server is not reachable/, t("The update server is not reachable")).replace(/^the update server answered with code (\d+)$/, (_, n) => t("The update server answered with code {n}. Check the update address.", { n })).replace(/^validation failed, nothing was changed/, t("BIND refused the change, nothing was modified:"));
 
-export async function checkDrift() { try { const d = await api("/drift"); if (S.me) S.me.backup = d.backup; set({ drift: d.drift, problems: d.problems }); } catch { /* shown elsewhere */ } }
+let last = null;
+/** Also notices changes made on the server meanwhile: they are already loaded, only the page has to be drawn again. */
+export async function checkDrift() { try { const d = await api("/drift"), news = last !== null && d.change !== last; last = d.change; if (S.me) S.me.backup = d.backup; set({ drift: d.drift, refused: d.refused, problems: d.problems, raise: d.raise, confNewer: d.conf_newer }); if (news) { if (d.by === "server") toast(t("Changes made on the server were loaded")); await refresh(); } } catch { /* shown elsewhere */ } }
 export async function loadDhcp() { try { set({ dhcp: await api("/dhcp") }); } catch { /* the page shows its own state */ } }
-export async function refresh() { const [z, u] = await Promise.all([api("/zones"), api("/types")]); set({ zones: z.zones, used: u, rev: S.rev + 1 }); checkDrift(); loadDhcp(); }
+export async function refresh() { last = null; const [z, u] = await Promise.all([api("/zones"), api("/types")]); set({ zones: z.zones, used: u, rev: S.rev + 1 }); checkDrift(); loadDhcp(); }
 export const can = r => ({ viewer: 0, editor: 1, admin: 2 })[S.me?.role] >= ({ viewer: 0, editor: 1, admin: 2 })[r];
 
 // ---------------------------------------------------------------- navigation

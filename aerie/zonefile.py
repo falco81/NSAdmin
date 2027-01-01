@@ -47,8 +47,14 @@ class Item:
     def inherits(self) -> bool:
         return self.kind == "record" and "name" not in self.idx
 
-    def public(self) -> dict:
+    def value(self, zone: str) -> str:
+        """The value as it reads in the whole zone."""
+        return self.rdata if self.origin in ("", zone) else qualify(self.rtype, self.rdata, self.origin)
+
+    def public(self, zone: str = "") -> dict:
         d = asdict(self)
+        if zone and self.kind == "record":
+            d["rdata"] = self.value(zone)
         d.pop("toks"), d.pop("idx")
         d["inherits"] = self.inherits
         d["multiline"] = self.raw.rstrip("\r\n").count("\n") > 0
@@ -141,6 +147,21 @@ def absolute(name: str, origin: str) -> str:
 
 def dotted(zone: str) -> str:
     return zone.lower() if zone.endswith(".") else zone.lower() + "."
+
+
+TARGETS = {"CNAME": (0,), "DNAME": (0,), "NS": (0,), "PTR": (0,), "MX": (1,), "AFSDB": (1,), "KX": (1,), "RT": (1,), "HTTPS": (1,), "SVCB": (1,), "SRV": (3,),
+           "NAPTR": (5,), "RP": (0, 1), "SOA": (0, 1)}
+
+
+def qualify(rtype: str, rdata: str, origin: str) -> str:
+    """Writes the names inside a value in full. A short name depends on the $ORIGIN above it, BIND uses many of them in the files it writes."""
+    p = rdata.split()
+    for i in TARGETS.get(rtype, ()):
+        if i < len(p) and not p[i].endswith("."):
+            p[i] = origin if p[i] == "@" else p[i] + ("." if origin == "." else "." + origin)
+        elif i >= len(p):
+            return rdata
+    return " ".join(p) if rtype in TARGETS else rdata
 
 
 def _is_ttl(tok: str) -> bool:
@@ -340,6 +361,8 @@ class Zone:
             raw = replace_aligned(raw, t.s, t.e, rtype)
             cur = again(raw)
         rdata = clean_rdata(op.get("rdata", it.rdata))
+        if it.origin != self.zone:
+            rdata = it.rdata if rdata in (it.rdata, it.value(self.zone)) else qualify(rtype, rdata, self.zone)
         if rdata != it.rdata:
             k = cur.idx["type"] + 1
             old, new = cur.toks[k:], tokenize(rdata)[0]
@@ -458,6 +481,8 @@ class Zone:
             if i.kind == "directive" and i.name == "$ORIGIN" and i.rdata:
                 origin = absolute(i.rdata.split()[0], origin)
         if name is not None:
+            if origin != self.zone:
+                rdata = qualify(rtype, rdata, self.zone)
             raw = self.format_record(self._owner_for(name, origin), clean_ttl(op.get("ttl", "")), rtype, rdata,
                                      clean_comment(op.get("comment", "")))
         if k and not self.items[k - 1].raw.endswith("\n"):

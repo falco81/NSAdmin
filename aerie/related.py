@@ -64,6 +64,8 @@ def find(rows: list[dict], items: list[dict]) -> list[dict]:
         out[r["id"]] = {k: r.get(k) for k in ("id", "key", "zone_id", "zone", "name", "fqdn", "rtype", "rdata", "comment")} | {"why": why, "of": of, "on": on, "parent": parent}
         return True
 
+    later = []                                                    # added last, so that they stay under their own name when it is listed too
+
     def reverse(ip, fq, parent=None, on=True):
         for r in by["ptr"].get(ip, []):
             if r["to"] == fq:
@@ -80,6 +82,9 @@ def find(rows: list[dict], items: list[dict]) -> list[dict]:
         for x in by["name"].get(fq, []):
             if add(x, why, fq, parent=r["id"]) and x["ip"]:
                 reverse(x["ip"], fq, x["id"])
+                for y in by["ptr"].get(x["ip"], []) + by["ip"].get(x["ip"], []):
+                    if y["fq"] != fq and y["to"] != fq:           # others on the second address of that name
+                        later.append((y, why, y["to"] or y["fq"], x["id"]))
         for x in by["under"].get(fq, []) + by["to"].get(fq, []):
             add(x, why, fq, parent=r["id"])
 
@@ -121,4 +126,6 @@ def find(rows: list[dict], items: list[dict]) -> list[dict]:
             for r in by["name"].get(target(i, i["zone"]), []):
                 if r["rtype"] in HOST:
                     branch(r, "target")
+    for r, why, of, parent in later:
+        add(r, why, of, parent=parent)
     return list(out.values())

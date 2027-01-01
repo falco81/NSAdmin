@@ -18,6 +18,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+from email.utils import parsedate_to_datetime
 
 from . import conffile, release
 from .config import cfg
@@ -202,9 +203,16 @@ def op_apply(a):
         try:
             for z in a.get("freeze", []):
                 rc, out = rndc(["freeze", *zone_args(z)])
+                if rc and re.search(r"not (a )?dynamic|not found|no matching zone", out):
+                    continue                                    # allowed in the file, but BIND has not loaded it yet
                 if rc:
                     raise AgentError(f"rndc freeze {z['name']}: {out.strip()}")
                 frozen.append(z)
+            for p, f in files.items():                          # BIND may have written its journal a moment ago
+                if before[p] is not None and open(p, "rb").read() != before[p]:
+                    raise AgentError(f"conflict: {p} was changed on disk in the meantime")
+            for z in a.get("flush", []):                        # a journal must not outlive the permission for updates
+                rndc(["sync", "-clean", *zone_args(z)])
             try:
                 for p, f in files.items():
                     write_atomic(p, f["content"].encode(f.get("encoding", "utf-8")))
@@ -223,6 +231,10 @@ def op_apply(a):
         finally:
             for z in frozen:
                 rndc(["thaw", *zone_args(z)])
+        known = referenced() if a.get("own") else known
+        for p in a.get("own", []):                               # BIND replaces the file of a dynamic zone, /var/named is sticky
+            if p in known and _inside(p, cfg.zone_dir) and os.path.isfile(p) and not os.path.islink(p):
+                os.chown(p, pwd.getpwnam(cfg.named_user).pw_uid, -1, follow_symlinks=False)
         for p in delete:
             for x in (p, p + ".jnl"):
                 if os.path.exists(x):
@@ -335,6 +347,11 @@ def op_info(_):
         info["os"] = next((l.split("=", 1)[1].strip().strip('"') for l in open("/etc/os-release") if l.startswith("PRETTY_NAME=")), "")
     except (OSError, KeyError):
         pass
+    try:                                                        # somebody edited named.conf and did not reload BIND
+        at = parsedate_to_datetime(info["last_configured"]).timestamp() + 1
+        info["conf_newer"] = any(os.path.getmtime(f["path"]) > at for f in snapshot()["files"] if f["kind"] == "conf")
+    except (KeyError, ValueError, TypeError, OSError):
+        info["conf_newer"] = False
     return info
 
 

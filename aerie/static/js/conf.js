@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo, Ico, Btn, Field, In, Area, Sel, Seg
 import { t, lang } from "./i18n.js";
 import { api, S } from "./state.js";
 import { openReview } from "./review.js";
+import { AllKeys } from "./keys.js";
 let G = null; export const grammar = () => G ||= api("/grammar").catch(e => { G = null; throw e; });
 export const D = g => (lang() === "cs" && g?.cs) || g?.en || "";
 const q = s => /^[A-Za-z0-9_.:/-]+$/.test(s) ? s : `"${s.replace(/(["\\])/g, "\\$1")}"`;
@@ -73,9 +74,9 @@ export function ConfigPage({ tab, setTab }) {
     const { files, main, g } = s.data, mf = files.find(f => f.path === main), acls = aclNames(files), oi = mf.tree.findIndex(x => x.key === "options");
     const rest = files.flatMap(f => f.tree.map((x, i) => ({ f, x, i }))).filter(({ x }) => !["options", "zone", "include"].includes(x.key));
     const cur = tab || "options";
-    return html`<div class="tabs" role="tablist">${[["options", t("Options")], ["blocks", t("Access lists, keys, logging and more")], ["files", t("Files")]].map(([k, l]) => html`<button type="button" role="tab" aria-selected=${String(cur === k)} onClick=${() => setTab(k)}>${l}</button>`)}</div>
+    return html`<div class="tabs" role="tablist">${[["options", t("Options")], ["blocks", t("Access lists, keys, logging and more")], ["keys", t("TSIG keys")], ["files", t("Files")]].map(([k, l]) => html`<button type="button" role="tab" aria-selected=${String(cur === k)} onClick=${() => setTab(k)}>${l}</button>`)}</div>
       ${cur === "options" ? oi >= 0 ? html`<${BlockEditor} file=${mf} path=${[oi]} stmt=${mf.tree[oi]} g=${g.top.options.block} acls=${acls} reload=${s.reload}/>` : html`<${Empty}>${t("named.conf has no options block.")}</${Empty}>`
-        : cur === "blocks" ? html`${rest.length ? html`<div class="panel">${rest.map(({ f, x, i }) => html`<div class="item" key=${f.path + i}><${Ico} n=${{ acl: "list", key: "key-round", logging: "file-text", view: "layers", "dnssec-policy": "shield", tls: "lock", http: "globe", "managed-keys": "key-round", "trust-anchors": "key-round" }[x.key] || "settings"}/><div class="grow"><div class="row wrap"><b class="mono">${x.words.join(" ")}</b><span class="dim small">${D(g.top[x.key])}</span></div><p class="faint small mono">${f.path}</p>
+        : cur === "keys" ? html`<${AllKeys}/>` : cur === "blocks" ? html`${rest.length ? html`<div class="panel">${rest.map(({ f, x, i }) => html`<div class="item" key=${f.path + i}><${Ico} n=${{ acl: "list", key: "key-round", logging: "file-text", view: "layers", "dnssec-policy": "shield", tls: "lock", http: "globe", "managed-keys": "key-round", "trust-anchors": "key-round" }[x.key] || "settings"}/><div class="grow"><div class="row wrap"><b class="mono">${x.words.join(" ")}</b><span class="dim small">${D(g.top[x.key])}</span></div><p class="faint small mono">${f.path}</p>
           ${x.key === "view" && g.top.view.block && f.writable ? null : html`<pre class="small mono dim" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:8.5rem;overflow:hidden;margin-top:.35rem;tab-size:4">${x.key === "key" ? x.text.replace(/secret\s+"[^"]*"/, 'secret "…"') : x.text}</pre>`}</div>
           ${f.writable ? html`<div class="row">${g.top[x.key]?.block && !plain(x) ? html`<${Btn} cls="s" onClick=${() => se({ f, x, i, form: true })}>${t("Form")}</${Btn}>` : null}<${Btn} cls="s" icon="pencil" onClick=${() => se({ f, x, i })}>${t("Edit")}</${Btn}><${Btn} cls="s sq" kind="quiet" icon="trash-2" label=${t("Remove {x}", { x: x.words.join(" ") })} onClick=${() => openReview({ request: { conf: { [f.path]: { sha: f.sha, ops: [{ op: "delete", path: [i] }] } } }, done: s.reload })}/></div>` : html`<span class="tag"><${Ico} n="lock"/>${t("read-only")}</span>`}</div>`)}</div>` : html`<${Empty}>${t("No other statements yet.")}</${Empty}>`}`
           : html`<${RawFiles} files=${files} reload=${s.reload}/>`}
