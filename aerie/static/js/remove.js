@@ -1,7 +1,7 @@
 // Deleting records: shows what else belongs to them and lets the user choose what goes too.
 import { html, useState, useEffect, Ico, Btn, Type, Layer, Note, Load, toast } from "./ui.js";
 import { t, tn } from "./i18n.js";
-import { S, api, set, stage } from "./state.js";
+import { S, api, set, stage, draftZones } from "./state.js";
 import { full } from "./host.js";
 import { str6 } from "./network.js";
 
@@ -32,7 +32,7 @@ export function DeleteRecords({ o, close }) {
     const as = r => ({ id: r.id || r.key, zone: z.name, fqdn: full(r.dispName ?? r.name, z.name), rtype: r.rtype, rdata: r.rdata }), now = o.items.map(as);
     // a changed record belongs both to its published and to its new value
     const was = o.items.filter(r => r.was).map(r => ({ ...as(r.was), id: r.id }));
-    api("/related", { items: [...now, ...was], draft: S.draft }).then(r => sl(r.records), e => { se(e.message); sl([]); });
+    api("/related", { items: [...now, ...was], draft: z.cloud ? { [z.id]: S.draft[z.id] || [] } : Object.fromEntries(draftZones().map(k => [k, S.draft[k]])), cloud: z.cloud ? z.id : undefined }).then(r => sl(r.records), e => { se(e.message); sl([]); });
   }, []);
   const l = list || [], by = new Map(l.map(r => [r.id, r])), flip = (r, v) => sp(p => ({ ...p, [r.id]: v }));
   const on = r => pick[r.id] ?? (r.on && (!r.parent || on(by.get(r.parent)))); // what belongs to another offered record goes with it

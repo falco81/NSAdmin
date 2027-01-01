@@ -1,7 +1,7 @@
 // Changes that wait for publishing, put over everything the server sends. The server knows published records only.
 import { html, Ico } from "./ui.js";
 import { t } from "./i18n.js";
-import { S, api, set, subscribe } from "./state.js";
+import { S, api, set, subscribe, isPublic, zoneById } from "./state.js";
 import { reverseName, ip6 } from "./rr.js";
 import { big6, str6, norm6 } from "./network.js";
 
@@ -20,7 +20,7 @@ const asked = new Set(); let rev = -1;
 subscribe(() => {
   if (!S.me) return;
   if (rev !== S.rev) { rev = S.rev; asked.clear(); }
-  const ids = Object.values(S.draft).flat().map(o => o.id).filter(i => i && !asked.has(i)); if (!ids.length) return;
+  const ids = Object.entries(S.draft).filter(([k]) => !isPublic(k)).flatMap(x => x[1]).map(o => o.id).filter(i => i && !asked.has(i)); if (!ids.length) return;
   ids.forEach(i => asked.add(i));
   api("/published", { ids }).then(r => set({ olds: { ...S.olds, ...Object.fromEntries(r.records.map(x => [x.id, x])) } }), () => ids.forEach(i => asked.delete(i)));
 });
@@ -28,12 +28,12 @@ subscribe(() => {
 let seen = [], list = [];
 /** The draft as a flat list. `wait` is new, mod or del; `gone` marks a published value that will disappear, also because it changes to another one. */
 export function waiting() {
-  if (seen[0] === S.draft && seen[1] === S.olds && seen[2] === S.zones) return list;
-  seen = [S.draft, S.olds, S.zones]; list = [];
+  if (seen[0] === S.draft && seen[1] === S.olds && seen[2] === S.zones && seen[3] === S.cloud) return list;
+  seen = [S.draft, S.olds, S.zones, S.cloud]; list = [];
   for (const [zid, l] of Object.entries(S.draft)) {
-    const z = S.zones.find(x => x.id === +zid); if (!z) continue;
+    const z = zoneById(zid), cloud = isPublic(zid); if (!z) continue;
     for (const o of l) {
-      const old = o.id && S.olds[o.id], put = (wait, r, more) => { const p = { id: o.id || null, key: o.key, zone_id: z.id, zone: z.name, fqdn: bare(r.fqdn), rtype: r.rtype, rdata: r.rdata || "", comment: r.comment || "", ptr: r.rtype === "PTR", wait, ...more }; p.ip = addrOf(p); p.name = p.ptr ? bare(p.rdata) : p.fqdn; list.push(p); };
+      const old = cloud ? o.base : o.id && S.olds[o.id], put = (wait, r, more) => { const p = { id: o.id || null, key: o.key, zone_id: z.id, zone: z.name, cloud, fqdn: bare(r.fqdn), rtype: r.rtype, rdata: r.rdata || "", comment: r.comment || "", ptr: r.rtype === "PTR", wait, ...more }; p.ip = addrOf(p); p.name = p.ptr ? bare(p.rdata) : p.fqdn; list.push(p); };
       if (o.op === "delete") { if (old) put("del", old, { gone: true }); continue; }
       const now = { ...o, fqdn: full(o.name, z.name) };
       if (o.op === "add") { put("new", now); continue; }
@@ -53,7 +53,7 @@ const sum = (live, gone) => !live.length && gone.length ? "del" : live.length &&
 
 /** Runs `f` again only when the data or the draft changed. */
 const memo = f => { const m = new WeakMap(); return d => { if (!d) return d; const w = waiting(), c = m.get(d); if (c && c[0] === w) return c[1]; const r = w.length ? f(d, w) : d; m.set(d, [w, r]); return r; }; };
-const placed = w => w.filter(p => p.ip && !p.same).sort((a, b) => !!b.gone - !!a.gone); // first take away, then add
+const placed = w => w.filter(p => p.ip && !p.same && !p.cloud).sort((a, b) => !!b.gone - !!a.gone); // first take away, then add
 
 /** Address map: every address gets `gone` names and `wait`. */
 export const mapNow = memo((d, w) => {

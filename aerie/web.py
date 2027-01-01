@@ -26,9 +26,10 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, agent, backup as backups, changes, conffile, core, dhcp, ipam, keys, qlog, release, related, remote, routeros, scan, targets, tools, updates
+from . import __version__, agent, backup as backups, changes, cloud, conffile, core, dhcp, ipam, keys, qlog, release, related, remote, routeros, scan, targets, tools, updates
 from .config import cfg
 from .store import connect, version_text
+from .webglobe import CloudError
 from .zonefile import Zone, ZoneError, clean_rdata, dotted
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -125,7 +126,7 @@ def api(role: str | None = "viewer", body: bool = False):
                 return js({"error": m, **({"code": "drift"} if m.startswith("conflict:") else {})}, 409 if m.startswith("conflict:") else 422)
             except routeros.Untrusted as e:
                 return js({"error": str(e), "code": "untrusted", "cert": e.cert, "changed": e.changed}, 409)
-            except (ZoneError, ipam.IpamError, keys.KeyError_, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
+            except (ZoneError, CloudError, ipam.IpamError, keys.KeyError_, backups.BackupError, remote.RemoteError, targets.TargetError, release.ReleaseError, scan.ScanError, qlog.LogError, conffile.ConfError, tools.ToolError, routeros.RouterError) as e:
                 return js({"error": str(e)}, 422)
             except (KeyError, TypeError) as e:
                 import traceback
@@ -393,6 +394,7 @@ def search(req):
         r = db.q("SELECT r.id, z.id zone_id, z.name zone, r.fqdn, r.rtype, r.rdata, r.comment FROM records r JOIN zones z ON z.file_id=r.file_id "
                  "WHERE r.kind='record' AND (LOWER(r.fqdn) LIKE %s OR LOWER(r.rdata) LIKE %s OR LOWER(r.comment) LIKE %s) "
                  "ORDER BY (r.fqdn LIKE %s) DESC, LENGTH(r.fqdn), z.pos, r.pos LIMIT 60", like, like, like, like[1:])
+        r += cloud.search(db, q)
     return {"results": r}
 
 
@@ -561,6 +563,8 @@ def related_records(req, d):
     """What else belongs to records that are going to be deleted. Nothing is changed here."""
     items = [{"id": i.get("id"), "zone": str(i["zone"]), "fqdn": str(i["fqdn"]), "rtype": str(i["rtype"]), "rdata": str(i["rdata"])} for i in d["items"][:5000]]
     with connect() as db:
+        if d.get("cloud"):
+            return {"records": related.find(related.merged(cloud.related_rows(cloud.zone_row(db, d["cloud"])), d.get("draft") or {}), items)}
         rows = db.q("SELECT r.id, r.name, r.fqdn, r.rtype, r.rdata, r.comment, z.id zone_id, z.name zone FROM records r JOIN zones z ON z.file_id=r.file_id JOIN files f ON f.id=z.file_id "
                     "JOIN files c ON c.id=z.conf_file_id WHERE r.kind='record' AND z.type='master' AND f.writable=1 AND c.path NOT LIKE %s ORDER BY z.pos, r.pos", BUILTIN)
     for r in rows:
@@ -980,7 +984,7 @@ def service(req, d):
 # ------------------------------------------------------------------ history
 
 def visible(u, rows):
-    return rows if u["role"] == "admin" else [r for r in rows if r["kind"] == "zone"]
+    return rows if u["role"] == "admin" else [r for r in rows if r["kind"] != "conf"]
 
 
 @api()
@@ -988,7 +992,7 @@ def history(req):
     q = req.query_params
     with connect() as db:
         return {"changes": changes.listing(db, req.state.user["role"] == "admin", q.get("path") or "", int(q.get("before") or 0), q.get("q") or "", q.get("source") or ""),
-                "latest": (db.one("SELECT MAX(id) n FROM changes") or {}).get("n")}
+                "latest": (db.one("SELECT MAX(change_id) n FROM versions WHERE kind<>'cloud'") or {}).get("n")}
 
 
 @api()
@@ -1006,6 +1010,13 @@ def history_undo(req, d):
     """Takes back one change, some of its items, or everything newer than it (`back`)."""
     u, cid = req.state.user, int(req.path_params["id"])
     with connect() as db:
+        if db.one("SELECT id FROM versions WHERE change_id=%s AND kind='cloud'", cid):
+            zid, ops, notes, n = cloud.undo(db, cid, d.get("only"), bool(d.get("back")))
+            if d.get("preview"):
+                return {**cloud.preview(db, zid, ops), "notes": notes, "newer": n}
+            db.audit(u["name"], client_ip(req), "history.back" if d.get("back") else "history.undo", f"#{cid}")
+            m = d.get("message") or (f"returned to change #{cid}" if d.get("back") else f"undid change #{cid}" + (" partly" if d.get("only") else ""))
+            return cloud.publish(db, zid, ops, u["name"], m, "restore")
         core.lock(db, 20)
         core.absorb(db, True)
         if d.get("back"):
@@ -1538,6 +1549,114 @@ class SecurityHeaders:
         await self.app(scope, receive, s if scope["type"] == "http" else send)
 
 
+# ------------------------------------------------- public domains at Webglobe
+
+@api()
+def cloud_list(req):
+    with connect() as db:
+        s = cloud.settings(db)
+        r = {"connected": bool(s["secret"]), "zones": cloud.listing(db)}
+        if req.state.user["role"] == "admin":
+            r |= {"url": s["url"], "login": s["login"], "method": s["method"], "default": cloud.URL}
+        return r
+
+
+@api("admin", body=True)
+def cloud_connect(req, d):
+    with connect() as db:
+        l = cloud.connect_account(db, d)
+        db.audit(req.state.user["name"], client_ip(req), "webglobe.connected", str(d.get("login") or ""))
+        return {"domains": len(l)}
+
+
+@api("admin", body=True)
+def cloud_disconnect(req, d):
+    with connect() as db:
+        cloud.disconnect(db)
+        db.audit(req.state.user["name"], client_ip(req), "webglobe.disconnected")
+        return {"ok": True}
+
+
+@api("admin")
+def cloud_domains(req):
+    """Domains of the account, each with its public copy here and the local zone of the same name."""
+    with connect() as db:
+        with cloud.LOCK:
+            l = cloud.ask(db, lambda c: c.domains())
+        here = {z["domain_id"]: f"c{z['id']}" for z in db.q("SELECT id, domain_id FROM cloud_zones")}
+        local = {z["name"].lower() for z in db.q("SELECT name FROM zones WHERE type='master'")}
+    return {"domains": [x | {"here": here.get(x["id"]), "local": x["name"] in local} for x in l]}
+
+
+@api("admin", body=True)
+def cloud_import(req, d):
+    done, bad = [], []
+    with connect() as db:
+        with cloud.LOCK:
+            names = {x["id"]: x["name"] for x in cloud.ask(db, lambda c: c.domains())}
+        for i in [int(x) for x in d["domains"]][:500]:
+            try:
+                if i not in names:
+                    raise CloudError("this domain is not in the account")
+                done.append({"id": f"c{cloud.bring(db, i, names[i], req.state.user['name'])}", "name": names[i]})
+            except CloudError as e:
+                bad.append({"name": names.get(i, str(i)), "error": str(e)})
+        db.audit(req.state.user["name"], client_ip(req), "webglobe.import", ", ".join(x["name"] for x in done))
+    return {"done": done, "failed": bad}
+
+
+@api()
+def cloud_zone(req):
+    with connect() as db:
+        return cloud.view(db, cloud.zone_row(db, req.path_params["id"]))
+
+
+@api(body=True)
+def cloud_read(req, d):
+    """Reads the domain from Webglobe when the copy is older than `age` seconds."""
+    with connect() as db:
+        z = db.one("SELECT id, name, COALESCE(tried < UTC_TIMESTAMP() - INTERVAL %s SECOND, 1) old FROM cloud_zones WHERE id=%s", max(0, int(d.get("age") or 0)), req.path_params["id"])
+        if not z:
+            raise ApiError("this public domain is not in the application", 404)
+        if not cloud.settings(db)["secret"] or d.get("age") and not z["old"]:
+            return {"read": False, "change": None}
+        return {"read": True, "change": cloud.sync(db, z)}
+
+
+@api("admin", body=True)
+def cloud_remove(req, d):
+    """Forgets the copy. Nothing happens to the domain itself."""
+    with connect() as db:
+        z = cloud.zone_row(db, req.path_params["id"])
+        db.x("DELETE FROM cloud_zones WHERE id=%s", z["id"])
+        db.audit(req.state.user["name"], client_ip(req), "webglobe.removed", z["name"])
+        return {"ok": True}
+
+
+@api()
+def cloud_export(req):
+    with connect() as db:
+        z = cloud.zone_row(db, req.path_params["id"])
+    recs = cloud.records(z["data"], z["name"])
+    return attach(cloud.text(recs, z["name"]).encode(), z["name"] + ".public.zone", "text/plain; charset=utf-8")
+
+
+@api("editor", body=True)
+def cloud_preview(req, d):
+    with connect() as db:
+        return cloud.preview(db, req.path_params["id"], d["ops"])
+
+
+@api("editor", body=True)
+def cloud_publish(req, d):
+    u = req.state.user["name"]
+    with connect() as db:
+        z = cloud.zone_row(db, req.path_params["id"])
+        db.audit(u, client_ip(req), "webglobe.publish", f"{z['name']}, {len(d['ops'])}")
+        db.conn.commit()
+        return cloud.publish(db, z["id"], d["ops"], u, str(d.get("message") or "").strip())
+
+
 def R(p, f, *m):
     return Route("/api" + p, f, methods=list(m) or ["GET"])
 
@@ -1551,6 +1670,7 @@ async def lifespan(_):
     threading.Thread(target=remote.scheduler, daemon=True, name="remote-backup").start()
     threading.Thread(target=updates.scheduler, daemon=True, name="update-check").start()
     threading.Thread(target=qlog.collector, daemon=True, name="queries").start()
+    threading.Thread(target=cloud.poller, daemon=True, name="webglobe").start()
     threading.Thread(target=scan.scheduler, daemon=True, name="scan-timer").start()
     yield
 
@@ -1562,6 +1682,9 @@ app = Starlette(lifespan=lifespan, routes=[
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/keys", keys_view), R("/keys", keys_change, "POST"), R("/keys/export", keys_export, "POST"), R("/keys/try", keys_try, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),
+    R("/cloud", cloud_list), R("/cloud/connect", cloud_connect, "POST"), R("/cloud/disconnect", cloud_disconnect, "POST"), R("/cloud/domains", cloud_domains), R("/cloud/import", cloud_import, "POST"),
+    R("/cloud/{id:int}", cloud_zone), R("/cloud/{id:int}/read", cloud_read, "POST"), R("/cloud/{id:int}/remove", cloud_remove, "POST"), R("/cloud/{id:int}/export", cloud_export),
+    R("/cloud/{id:int}/preview", cloud_preview, "POST"), R("/cloud/{id:int}/publish", cloud_publish, "POST"),
     R("/search", search), R("/names", names), R("/types", rrtypes_used), R("/conf", conf), R("/grammar", grammar),
     R("/history", history), R("/history/{id:int}", history_one), R("/history/{id:int}/undo", history_undo, "POST"), R("/versions/{id:int}", version), R("/versions/{id:int}/restore", restore, "POST"),
     R("/backups", backup_list), R("/backups", backup_settings, "POST"), R("/backups/run", backup_run, "POST"), R("/backups/{name}", backup_download),

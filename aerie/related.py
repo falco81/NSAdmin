@@ -25,15 +25,15 @@ def target(r: dict, zone: str) -> str:
 
 def merged(rows: list[dict], draft: dict) -> list[dict]:
     """Published records with the unpublished changes applied. An added record has its `key` from the draft as the id."""
-    by, zones = {r["id"]: r for r in rows}, {r["zone_id"]: r["zone"] for r in rows}
+    by, zones = {r["id"]: r for r in rows}, {str(r["zone_id"]): (r["zone_id"], r["zone"]) for r in rows}
     for zid, ops in draft.items():
-        zone = zones.get(int(zid))
+        zone_id, zone = zones.get(str(zid), (None, None))
         for o in ops if zone else []:
             if o.get("op") == "delete":
                 by.pop(o.get("id"), None)
                 continue
             n, z, old = str(o.get("name") or "@"), zone.rstrip(".") + ".", by.get(o.get("id"), {})
-            new = {"id": o.get("id") or o["key"], "key": None if o.get("id") else o["key"], "zone_id": int(zid), "zone": zone, "name": n, "fqdn": z if n == "@" else n if n.endswith(".") else f"{n}.{z}"}
+            new = {"id": o.get("id") or o["key"], "key": None if o.get("id") else o["key"], "zone_id": zone_id, "zone": zone, "name": n, "fqdn": z if n == "@" else n if n.endswith(".") else f"{n}.{z}"}
             by[new["id"]] = old | new | {k: str(o.get(k) or "") for k in ("rtype", "rdata", "comment")}
     return list(by.values())
 

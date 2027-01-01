@@ -16,6 +16,7 @@ NSAdmin is the name of the repository. The application, its services and its fol
 - **All record types** with a form for each one, from A and MX to SRV, CAA, TLSA, SVCB and DKIM, or a plain text line.
 - **Address map** of IPv4 and IPv6 networks. An IPv6 network is shown in sections of 256 addresses around the addresses in use, and any typed address opens the section around it. Click an address to see and edit every A, AAAA and PTR record that belongs to it.
 - **IP plan.** Subnets, VLANs, gateways and broadcasts of IPv4 and IPv6 in ten looks, from a coloured sheet to a map. MikroTik, DHCP and DNS fill it in, you add customers, contacts and notes.
+- **Public domains** kept at domena.cz or Webglobe: import, edit, publish and undo their records next to the local zones, clearly marked as public.
 - **Server configuration.** Every option of `named.conf` that BIND knows, with a description.
 - **Zone check** finds missing reverse records, targets that do not exist, secondary servers that are not told about changes and more.
 - **Statistics and query log** through dnstap: who asks, for what, how often and how fast.
@@ -177,6 +178,21 @@ The plan joins three sources: networks, VLANs, gateways and devices from MikroTi
 - **Looks** are chosen in Settings, IP plan, or above each network. The choice belongs to the account.
 
 The plan never changes DNS or a router. It is stored in the database and is a part of whole backups.
+
+### Public domains at Webglobe
+
+Domains kept at domena.cz or Webglobe are managed through the Webglobe API, next to the zones of this server and separate from them. Both may have the same name.
+
+1. Create an API key for your user account at Webglobe and add the public IP address of this server to its allowed addresses.
+2. Connect the account in Settings, Webglobe. A password works only for an account without two-step sign-in. The token is stored encrypted.
+3. On the Zones page choose **Import from Webglobe**. Import only reads.
+
+- **Editing** uses the same form, draft, search and deleting as local zones. Public changes have their own line and button in the bar with unpublished changes, local DNS never changes with them.
+- **Publishing** first reads the domain again. When a record was changed at Webglobe meanwhile, nothing is written. Only the changed records are sent, one by one, and when one fails, the finished ones are returned.
+- **Warnings** before publishing: private addresses, names without a public record, deleting many records.
+- **Only shown:** name servers of the domain itself, SOA, DNSSEC and record types the form does not know.
+- **Changes made at Webglobe** are loaded every 15 minutes, when the page of the domain is opened, or with *Read again*. They appear in the history and can be undone as well.
+- **Backups** contain the connection, the last read records and their history. Restoring a backup never writes to Webglobe, use the history to return public records.
 
 ### Backups
 

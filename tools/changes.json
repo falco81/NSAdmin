@@ -1,4 +1,18 @@
 {
+  "1.17.0": {
+    "en": [
+      "Public domains kept at domena.cz or Webglobe can be managed in Aerie through their API. Connect the account in Settings, Webglobe, and import the domains on the Zones page.",
+      "Public records use the same editor, draft, review, search, history and undo as the local zones, but are marked as public, listed separately and published separately. A public domain and a local zone may have the same name.",
+      "Before every publishing the records are compared with the present state at Webglobe. Only the changed records are written, and when one fails, the finished ones are returned. Name servers of the domain, SOA and DNSSEC are only shown.",
+      "Changes made directly at Webglobe are loaded every 15 minutes and appear in the history."
+    ],
+    "cs": [
+      "Veřejné domény vedené u domena.cz nebo Webglobe jde spravovat v Aerie přes jejich API. Účet připojíte v Nastavení, Webglobe, a domény importujete na stránce Zóny.",
+      "Veřejné záznamy mají stejný editor, návrh, kontrolu, hledání, historii i vracení jako místní zóny, jsou ale označené jako veřejné, vypsané zvlášť a zveřejňují se zvlášť. Veřejná doména a místní zóna se mohou jmenovat stejně.",
+      "Před každým zveřejněním se záznamy porovnají s aktuálním stavem ve Webglobe. Zapíšou se jen změněné záznamy, a když některý selže, hotové se vrátí zpět. Jmenné servery domény, SOA a DNSSEC se jen zobrazují.",
+      "Změny provedené přímo ve Webglobe se načítají každých 15 minut a objeví se v historii."
+    ]
+  },
   "1.16.0": {
     "en": [
       "History shows what every change did: added, changed and deleted records with their old and new values, zones and statements of the server configuration. It can be searched by name, address, user or note.",

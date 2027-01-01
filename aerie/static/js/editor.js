@@ -18,13 +18,13 @@ function useRun() {
 }
 const Err = ({ e }) => e ? html`<p class="bad small" role="alert">${e}</p>` : null;
 
-export function TypePicker({ v, onPick, all }) {
+export function TypePicker({ v, onPick, all, only }) {
   const [q, sq] = useState(""), [old, so] = useState(false);
   const hit = k => !q || (k + " " + L(RR[k])).toLowerCase().includes(q.toLowerCase());
   return html`<div class="types"><${In} v=${q} set=${sq} placeholder=${t("Find a type, for example mail or certificate")} aria-label=${t("Find a type")}/>
-    ${FAMILIES.filter(f => (old || q || f[0] !== "old")).map(([f, en, cs]) => { const l = Object.keys(RR).filter(k => RR[k].family === f && hit(k) && (all || k !== "SOA")); return l.length ? html`<div class="g" key=${f}><span>${lang() === "cs" ? cs : en}</span><div class="l" style=${`--c:var(--f-${f})`}>${l.map(k => html`<button type="button" aria-pressed=${String(v === k)} title=${L(RR[k])} onClick=${() => onPick(k)}>${k}</button>`)}</div></div>` : null; })}
-    <div class="row wrap">${!old && !q ? html`<${Btn} kind="quiet" cls="s" onClick=${() => so(true)}>${t("Show historic types")}</${Btn}>` : null}
-    ${/^type\d+$/i.test(q) ? html`<${Btn} cls="s" onClick=${() => onPick(q.toUpperCase())}>${t("Use {x}", { x: q.toUpperCase() })}</${Btn}>` : null}</div></div>`;
+    ${FAMILIES.filter(f => (old || q || f[0] !== "old")).map(([f, en, cs]) => { const l = Object.keys(RR).filter(k => RR[k].family === f && hit(k) && (only ? only.includes(k) : all || k !== "SOA")); return l.length ? html`<div class="g" key=${f}><span>${lang() === "cs" ? cs : en}</span><div class="l" style=${`--c:var(--f-${f})`}>${l.map(k => html`<button type="button" aria-pressed=${String(v === k)} title=${L(RR[k])} onClick=${() => onPick(k)}>${k}</button>`)}</div></div>` : null; })}
+    <div class="row wrap">${!old && !q && !only ? html`<${Btn} kind="quiet" cls="s" onClick=${() => so(true)}>${t("Show historic types")}</${Btn}>` : null}
+    ${/^type\d+$/i.test(q) && !only ? html`<${Btn} cls="s" onClick=${() => onPick(q.toUpperCase())}>${t("Use {x}", { x: q.toUpperCase() })}</${Btn}>` : null}</div></div>`;
 }
 
 // ------------------------------------------------------------------ designers. props: {type, v, put(values), name, setName, zone}
@@ -170,13 +170,21 @@ function FreeIp({ v, put }) {
 }
 const DESIGN = { A: FreeIp, TLSA: TlsaDesigner, SMIMEA: TlsaDesigner, CERT: CertDesigner, SSHFP: SshfpDesigner, CAA: CaaDesigner, TXT: TxtDesigner, SPF: TxtDesigner, DS: DsDesigner, CDS: DsDesigner, OPENPGPKEY: PgpDesigner, DHCID: DhcidDesigner, SRV: SrvDesigner, NAPTR: NaptrDesigner };
 
+/** The same for a public domain: only its own public names are offered, never the local ones. */
+function PublicHost({ v, set: put, full, zone, ...p }) {
+  const q = low(full), l = new Map(); zone.items.filter(i => /^(A|AAAA|CNAME)$/.test(i.rtype)).forEach(i => l.set(low(i.fqdn), { v: i.fqdn, l: low(i.fqdn), s: `${i.rtype} ${i.rdata}` }));
+  waiting().filter(w => w.zone_id === zone.id && /^(A|AAAA|CNAME)$/.test(w.rtype)).forEach(w => w.gone ? l.delete(low(w.fqdn)) : l.set(low(w.fqdn), { v: w.fqdn + ".", l: low(w.fqdn), s: `${w.rtype} ${w.rdata}` }));
+  const inside = q === zone.name || q.endsWith("." + zone.name), there = l.has(q) || l.has("*." + q.split(".").slice(1).join("."));
+  return html`<div class="stack-s"><${Pick} mono v=${v} set=${put} opts=${[...l.values()]} ...${p}/>${q && inside && !there ? html`<p class="small warn">${t("{x} does not exist in this public domain.", { x: q })}</p>` : null}</div>`;
+}
 /** A name a record points to: offers names from the zones managed here and says when the typed one does not exist. */
-function HostField({ v, set: put, full, ...p }) {
+function HostField({ v, set: put, full, zone, ...p }) {
+  if (zone.cloud) return html`<${PublicHost} v=${v} set=${put} full=${full} zone=${zone} ...${p}/>`;
   const [d, sd] = useState({ names: [], exact: null }), q = full.replace(/\.$/, "").toLowerCase(), raw = (v || "").trim().replace(/\.$/, "");
   useEffect(() => { let live = true; const h = setTimeout(() => api("/names?q=" + encodeURIComponent(raw === "@" ? "" : raw)).then(r => live && sd(o => ({ ...o, names: r.names })), () => { }), 180); return () => { live = false; clearTimeout(h); }; }, [raw]);
   useEffect(() => { let live = true; sd(o => ({ ...o, exact: null })); if (!raw || !q) return; const h = setTimeout(() => api("/names?q=" + encodeURIComponent(q)).then(r => live && sd(o => ({ ...o, exact: r.exact })), () => { }), 350); return () => { live = false; clearTimeout(h); }; }, [q]);
   // names that exist only in the draft are offered too, and those it deletes say so
-  const names = waiting().filter(p => /^(A|AAAA|CNAME)$/.test(p.rtype)), leaves = n => names.some(p => p.gone && low(p.fqdn) === low(n)) && !names.some(p => !p.gone && low(p.fqdn) === low(n));
+  const names = waiting().filter(p => !p.cloud && /^(A|AAAA|CNAME)$/.test(p.rtype)), leaves = n => names.some(p => p.gone && low(p.fqdn) === low(n)) && !names.some(p => !p.gone && low(p.fqdn) === low(n));
   const fresh = have => [...new Map(names.filter(p => !p.gone && low(p.fqdn).includes(raw.toLowerCase()) && !have.some(h => low(h.name) === low(p.fqdn))).map(p => [low(p.fqdn), { name: p.fqdn + ".", types: p.rtype, ip: p.ip, wait: p.wait }])).values()];
   const drafted = () => Object.entries(S.draft).some(([z, l]) => { const zn = S.zones.find(x => x.id === +z)?.name; return zn && l.some(o => o.op !== "delete" && o.name && (o.name === "@" ? zn : o.name.endsWith(".") ? o.name.slice(0, -1) : `${o.name}.${zn}`).toLowerCase() === q); });
   return html`<div class="stack-s"><${Pick} mono v=${v} set=${put} opts=${[...fresh(d.names), ...d.names].map(n => ({ v: n.name, l: n.name.slice(0, -1), s: [n.types, n.ip, leaves(n.name) ? t("will be deleted") : n.wait && t("will be added")].filter(Boolean).join(" ") }))} ...${p}/>${d.exact === false && !drafted() ? html`<p class="small warn">${t("{x} does not exist in your zones yet.", { x: q })}</p>` : null}</div>`;
@@ -193,7 +201,7 @@ function FieldFor({ d, v, set: put, err, zone, name }) {
   if (d.kind === "apl") return html`<${Field} label=${label} hint=${t("One range per line, ! excludes it.")}><${AplField} v=${x} set=${put}/></${Field}>`;
   const big = ["hex", "b64", "raw"].includes(d.kind) && d.key !== "ports", fx = d.kind === "host" ? fixHost(x) : x;
   const hint = d.kind === "host" && x && x !== "." ? (fx.endsWith(".") ? fx !== x ? t("Saved as {x}", { x: fx }) : "" : t("Means {x}", { x: fx === "@" ? zone.name + "." : `${fx}.${zone.name}.` })) : d.kind === "hex" && x ? t("{n} bytes", { n: Math.floor(x.replace(/[\s:]/g, "").length / 2) }) : "";
-  return html`<${Field} label=${label} error=${err} hint=${hint}>${big ? html`<${Area} mono rows="3" v=${x} set=${put}/>` : ["host", "target", "mname"].includes(d.key) ? html`<${HostField} v=${x} set=${put} full=${fx === "." ? "" : fx === "@" ? zone.name : fx.endsWith(".") ? fx : fx && `${fx}.${zone.name}`}/>` : d.kind === "ip4" || d.kind === "ip6" ? html`<${IpField} six=${d.kind === "ip6"} v=${x} set=${put} placeholder=${d.ph || (d.kind === "ip4" ? "192.0.2.10" : "2001:db8::10")}/>` : html`<${In} mono v=${x} set=${put} placeholder=${d.ph || { ip4: "192.0.2.10", ip6: "2001:db8::10", host: "", types: "A AAAA MX" }[d.kind] || ""} inputmode=${/^u\d/.test(d.kind) ? "numeric" : undefined}/>`}</${Field}>`;
+  return html`<${Field} label=${label} error=${err} hint=${hint}>${big ? html`<${Area} mono rows="3" v=${x} set=${put}/>` : ["host", "target", "mname"].includes(d.key) ? html`<${HostField} zone=${zone} v=${x} set=${put} full=${fx === "." ? "" : fx === "@" ? zone.name : fx.endsWith(".") ? fx : fx && `${fx}.${zone.name}`}/>` : (d.kind === "ip4" || d.kind === "ip6") && !zone.cloud ? html`<${IpField} six=${d.kind === "ip6"} v=${x} set=${put} placeholder=${d.ph || (d.kind === "ip4" ? "192.0.2.10" : "2001:db8::10")}/>` : html`<${In} mono v=${x} set=${put} placeholder=${d.ph || { ip4: "192.0.2.10", ip6: "2001:db8::10", host: "", types: "A AAAA MX" }[d.kind] || ""} inputmode=${/^u\d/.test(d.kind) ? "numeric" : undefined}/>`}</${Field}>`;
 }
 
 const fmtLine = (n, ttl, ty, rd, c) => { const pad = (s, w) => s + "\t".repeat(Math.max(1, Math.ceil((w - s.length) / 8))); return `${pad(n || "@", 32)}${ttl ? ttl + "\t" : ""}IN\t${ty}\t${rd}${c ? " ; " + c : ""}`; };
@@ -217,21 +225,21 @@ function note6(ip) {
 export function Editor({ e, close }) {
   const zones = S.zones.filter(z => z.type === "master" && !z.builtin && z.file_id);
   const [zid, szid] = useState(() => e.zone?.id || (zones.find(z => !z.name.endsWith(".arpa")) || zones[0])?.id);
-  const zone = S.zones.find(z => z.id === zid) || e.zone, rec = e.item, edit = !!rec;
+  const zone = (!e.zone?.cloud && S.zones.find(z => z.id === zid)) || e.zone, rec = e.item, edit = !!rec, cloud = !!zone.cloud;
   const [type, sty] = useState(rec?.rtype || e.type || ""), [name, sn] = useState(rec ? rec.dispName ?? rec.name : e.name ?? ""), [ttl, st] = useState(rec?.ttl || ""), [com, sc] = useState(rec?.comment || "");
   const [v, sv] = useState(() => rec ? parseRdata(rec.rtype, rec.rdata) : { ...(type ? defaults(type) : {}), ...(e.values || {}) });
   const [help, sh] = useState(false), [tried, str] = useState(false), [more, sm] = useState([]), [ptrSet, sps] = useState(null);
   const orig = useMemo(() => rec ? { v: JSON.stringify(parseRdata(rec.rtype, rec.rdata)), ty: rec.rtype } : null, []);
   const pick = k => { sty(k); sv({ ...defaults(k), ...(k === "TXT" && !name ? {} : {}) }); sh(!!DESIGN[k] && k !== "A"); if (k === "SOA") sn("@"); };
-  const oip = edit && /^A+$/.test(rec.rtype) ? canonIp(parseRdata(rec.rtype, rec.rdata).ip) : "", eip = /^A+$/.test(type) && v.ip && !validate(type, v).ip ? canonIp(v.ip) : "", od = useAddress(oip), nd = useAddress(eip !== oip ? eip : "");
-  if (!type) return html`<${Layer} kind="drawer" title=${t("New record")} close=${close}>${!e.zone && html`<${Field} label=${t("Zone")}><${Sel} v=${zid} set=${x => szid(+x)} opts=${zones.map(z => [z.id, z.name])}/></${Field}>`}<${TypePicker} onPick=${pick}/></${Layer}>`;
+  const oip = edit && /^A+$/.test(rec.rtype) ? canonIp(parseRdata(rec.rtype, rec.rdata).ip) : "", eip = /^A+$/.test(type) && v.ip && !validate(type, v).ip ? canonIp(v.ip) : "", od = useAddress(cloud ? "" : oip), nd = useAddress(!cloud && eip !== oip ? eip : "");
+  if (!type) return html`<${Layer} kind="drawer" title=${t("New record")} close=${close}>${!e.zone && html`<${Field} label=${t("Zone")}><${Sel} v=${zid} set=${x => szid(+x)} opts=${zones.map(z => [z.id, z.name])}/></${Field}>`}<${TypePicker} onPick=${pick} only=${cloud ? zone.types : null}/></${Layer}>`;
   const info = rrInfo(type), errs = validate(type, v), raw = "$raw" in v, built = buildRdata(type, v);
   const rdata = orig && orig.ty === type && JSON.stringify(v) === orig.v ? rec.rdata : built;
   const nmErr = !name.trim() && !edit && type !== "SOA" ? "" : /[\s;()"]/.test(name.trim()) ? t("A name cannot contain spaces or quotes") : "";
   const ttlErr = ttl && !/^(\d+[smhdw]?)+$/i.test(ttl) ? t("Use a time such as 3600, 1h or 1w") : "";
   const nm = name.trim() || "@", fq = nm === "@" ? zone.name + "." : nm.endsWith(".") ? nm : `${nm}.${zone.name}.`;
   const ipv = type === "A" || type === "AAAA" ? v.ip?.trim() : "";
-  const D = DESIGN[type], lease = errs.ip ? null : type === "A" ? dhcpNote(ipv) : type === "AAAA" ? note6(ipv) : null, six = type === "AAAA" && !edit && !ipv && name.trim() ? stable6(fq) : [];
+  const D = cloud && type === "A" ? null : DESIGN[type], lease = errs.ip || cloud ? null : type === "A" ? dhcpNote(ipv) : type === "AAAA" ? note6(ipv) : null, six = type === "AAAA" && !cloud && !edit && !ipv && name.trim() ? stable6(fq) : [];
   // editing an address or a name takes the reverse record along
   const nip = ipv && !errs.ip ? canonIp(ipv) : "";
   const lc = x => (x || "").toLowerCase().replace(/\.$/, ""), was = edit && (n => n === "@" || !n ? zone.name + "." : n.endsWith(".") ? n : `${n}.${zone.name}.`)(rec.dispName ?? rec.name), A = od && !od.error ? withDraft(od) : null, C = nip === oip ? A : nd && !nd.error ? withDraft(nd) : null;
@@ -246,7 +254,7 @@ export function Editor({ e, close }) {
     if (again) { toast(t("Record added to the draft")); sv(defaults(type)); sn(""); sc(""); str(false); sm([]); sps(null); } else close();
   };
   return html`<${Layer} kind="drawer" title=${edit ? t("Edit record") : t("New record")} close=${close} foot=${html`${edit && rec.rtype !== "SOA" ? html`<${Btn} kind="danger" icon="trash-2" onClick=${() => askDelete(zone, [rec], close)}>${t("Delete")}</${Btn}>` : null}<span class="grow small">${t("Nothing changes until you publish.")}</span>${!edit && html`<${Btn} cls="hide-s" onClick=${() => submit(true)}>${t("Add and continue")}</${Btn}>`}<${Btn} kind="primary" onClick=${() => submit(false)}>${edit ? t("Save to draft") : t("Add to draft")}</${Btn}>`}>
-    <div class="row between wrap"><div class="row"><${Type} v=${type}/><span class="dim">${L(info)}</span></div>${type !== "SOA" && html`<${Btn} kind="quiet" cls="s" onClick=${() => { sty(""); }}>${t("Change type")}</${Btn}>`}</div>
+    ${cloud ? html`<${Note} icon="cloud"><p>${t("Public record of {z}. After publishing the whole internet sees it.", { z: zone.name })}</p></${Note}>` : null}<div class="row between wrap"><div class="row"><${Type} v=${type}/><span class="dim">${L(info)}</span></div>${type !== "SOA" && html`<${Btn} kind="quiet" cls="s" onClick=${() => { sty(""); }}>${t("Change type")}</${Btn}>`}</div>
     ${!e.zone && !edit && html`<${Field} label=${t("Zone")}><${Sel} v=${zid} set=${x => szid(+x)} opts=${zones.map(z => [z.id, z.name])}/></${Field}>`}
     ${type !== "SOA" && html`<${Field} label=${t("Name")} hint=${html`${t("Full name")}: <span class="mono">${fq}</span>`} error=${nmErr}><${In} mono v=${name} set=${sn} placeholder="@" data-focus=${!e.name && !edit ? "1" : undefined}/></${Field}>`}
     ${D && !raw ? html`<div class="helper"><div class="row between"><h3>${type === "A" ? t("Find a free address") : t("Designer")}</h3><${Btn} kind="quiet" cls="s" icon=${help ? "chevron-down" : "chevron-right"} onClick=${() => sh(!help)}>${help ? t("Hide") : t("Show")}</${Btn}></div>${help && html`<${D} type=${type} v=${v} put=${sv} name=${name} setName=${sn} zone=${zone} addMore=${edit ? null : l => { sm(l.filter(x => x !== rdata)); toast(t("{n} more records will be added with this one", { n: l.filter(x => x !== rdata).length })); }}/>`}</div>` : null}
@@ -258,7 +266,7 @@ export function Editor({ e, close }) {
       ${synced ? html`<p class="small"><${Ico} n="circle-check" cls="good"/> <span class="mono">${nip} → ${fq.slice(0, -1)}</span></p>` : !C.reverse ? html`<p class="small dim">${t("There is no reverse zone for this network, so no reverse record is possible.")}</p>`
         : html`<${Check} v=${takePtr} set=${sps}>${lead ? nip === oip ? t("Change the PTR record too") : t("Move the PTR record to the new address too") : there.length ? t("Add another PTR record") : t("Create a PTR record too")}</${Check}><p class="small dim mono">${nip} → ${nm === "@" && !name.trim() && type !== "SOA" ? "…" : fq.slice(0, -1)}</p>${there.length ? html`<p class="small dim">${t("The address already translates to {x}.", { x: there.map(p => lc(p.rdata)).join(", ") })}</p>` : null}`}</div>` : null}
     ${more.length ? html`<${Note}><p>${t("{n} more records will be added with this one", { n: more.length })}</p></${Note}>` : null}
-    <div class="grid2"><${Field} label="TTL" hint=${t("Empty uses the zone default.")} error=${ttlErr}><${In} v=${ttl} set=${st} placeholder="1H" list="ttls"/></${Field}><${Field} label=${t("Comment")}><${In} v=${com} set=${sc}/></${Field}></div><datalist id="ttls"><option value="60"/><option value="5m"/><option value="1h"/><option value="1d"/></datalist>
-    <div class="field"><div class="row between"><span class="lab">${t("Line in the file")}</span><${Btn} kind="quiet" cls="s" onClick=${() => raw ? sv(parseRdata(type, v.$raw)) : sv({ $raw: rdata })}>${raw ? t("Back to the form") : t("Edit as text")}</${Btn}></div><div class="preline">${fmtLine(nm, ttl, type, rdata, com)}</div></div>
+    <div class="grid2"><${Field} label="TTL" hint=${t("Empty uses the zone default.")} error=${ttlErr}><${In} v=${ttl} set=${st} placeholder=${cloud ? "3600" : "1H"} list="ttls"/></${Field}>${cloud ? null : html`<${Field} label=${t("Comment")}><${In} v=${com} set=${sc}/></${Field}>`}</div><datalist id="ttls"><option value="60"/><option value="5m"/><option value="1h"/><option value="1d"/></datalist>
+    <div class="field"><div class="row between"><span class="lab">${cloud ? t("The whole record") : t("Line in the file")}</span><${Btn} kind="quiet" cls="s" onClick=${() => raw ? sv(parseRdata(type, v.$raw)) : sv({ $raw: rdata })}>${raw ? t("Back to the form") : t("Edit as text")}</${Btn}></div><div class="preline">${fmtLine(nm, ttl, type, rdata, com)}</div></div>
   </${Layer}>`;
 }

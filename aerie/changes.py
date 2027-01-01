@@ -8,6 +8,7 @@ from . import conffile, dhcp
 from .store import DB, version_text
 from .zonefile import Zone, ZoneError
 
+EXACT = ("TXT", "SPF", "CAA", "OPENPGPKEY", "CERT", "DNSKEY", "DHCID")  # upper and lower case letters differ in their values
 LIMIT = 3000                                                    # items kept for one file
 SECRET = re.compile(r'(\bsecret\s+)("[^"]*"|[^\s;]+)')
 
@@ -36,7 +37,8 @@ def rows(doc: Zone) -> list[dict]:
 
 
 def key(r: dict) -> tuple:
-    return r["fqdn"].lower(), r["rtype"], "" if r["rtype"] in ("SOA", "$TTL") else flat(r["rdata"]).lower()
+    v = flat(r["rdata"])
+    return r["fqdn"].lower(), r["rtype"], "" if r["rtype"] in ("SOA", "$TTL") else v if r["rtype"] in EXACT else v.lower()
 
 
 def soa(rdata: str) -> list[str]:
@@ -150,13 +152,15 @@ def conf_detail(old: str | None, new: str | None) -> dict:
 # ---------------------------------------------------------------- history
 
 def zone_of(db: DB, path: str) -> str:
+    if path.startswith("webglobe:"):
+        return path.partition(":")[2]
     f = db.one("SELECT zone FROM files WHERE path=%s", path)
     return f["zone"] if f and f["zone"] else re.sub(r"\.(zone|rev|db)$", "", path.rsplit("/", 1)[-1])
 
 
 def detail(db: DB, v: dict, old: str | None, new: str | None) -> dict:
     d = conf_detail(old, new) if v["kind"] == "conf" else zone_detail(old, new, v.get("zone") or zone_of(db, v["path"]))
-    return d | ({"zone": v.get("zone") or zone_of(db, v["path"])} if v["kind"] == "zone" else {})
+    return d | ({"zone": v.get("zone") or zone_of(db, v["path"])} if v["kind"] != "conf" else {})
 
 
 def previous(db: DB, v: dict) -> dict | None:
@@ -192,7 +196,7 @@ def backfill(db: DB, n: int = 40) -> bool:
 def listing(db: DB, admin: bool, path: str = "", before: int = 0, q: str = "", source: str = "", limit: int = 30) -> list[dict]:
     w, a = ["c.id<%s"], [before or 2 ** 31 - 1]
     if not admin:
-        w.append("v.kind='zone'")
+        w.append("v.kind<>'conf'")
     if path:
         w.append("v.path=%s")
         a.append(path)
@@ -210,12 +214,13 @@ def listing(db: DB, admin: bool, path: str = "", before: int = 0, q: str = "", s
 def attach(db: DB, out: list[dict], admin: bool) -> list[dict]:
     ids = {(z["path"], z["name"]): z["id"] for z in db.q("SELECT z.id, z.name, f.path FROM zones z JOIN files f ON f.id=z.file_id ORDER BY z.pos DESC")}
     paths = {p: i for (p, _), i in ids.items()}
+    public = {f"webglobe:{z['name']}": f"c{z['id']}" for z in db.q("SELECT id, name FROM cloud_zones")}
     for c in out:
         c["versions"] = db.q("SELECT id, path, kind, added, removed, content IS NULL deleted FROM versions WHERE change_id=%s ORDER BY id", c["id"])
         if not admin:
-            c["versions"] = [v for v in c["versions"] if v["kind"] == "zone"]
+            c["versions"] = [v for v in c["versions"] if v["kind"] != "conf"]
         for v in c["versions"]:
-            v["detail"], v["zone_id"] = describe(db, v["id"]), paths.get(v["path"])
+            v["detail"], v["zone_id"] = describe(db, v["id"]), paths.get(v["path"]) or public.get(v["path"])
         # the very first load of a configuration has nothing to go back to
         c["undo"] = not any(v["kind"] == "conf" and "first" in v["detail"] for v in c["versions"]) and any("first" not in v["detail"] for v in c["versions"])
     return out
@@ -328,6 +333,13 @@ def numbered(t: str, zone: str) -> list[dict]:
     return rows(Zone(t, zone))
 
 
+def picked(db: DB, v: dict, ps: list, pick: set) -> list:
+    """The chosen pairs. The description leaves out comments dropped by BIND, so match by content."""
+    want = [x for n, x in enumerate(json.loads(v["detail"] or "{}").get("items") or describe(db, v["id"]).get("items", [])) if n in pick]
+    keys = {(x["op"], x["fqdn"], x["rtype"], x["rdata"]) for x in want}
+    return [(a, b) for a, b in ps if ("mod" if a and b else "new" if b else "del", (b or a)["fqdn"], (b or a)["rtype"], (b or a)["rdata"]) in keys]
+
+
 def undo(db: DB, cid: int, only: dict | None = None) -> tuple[dict, list]:
     """A request for core.publish that takes back one change, or only some items of it. What was changed again later is left alone."""
     req, notes, files = {"conf": {}, "zones": {}, "files": {}}, [], db.files()
@@ -366,10 +378,8 @@ def undo(db: DB, cid: int, only: dict | None = None) -> tuple[dict, list]:
                 req["zones"][z["id"]] = {"text": raised(old, f["zone"], doc.serial)}
             else:
                 ps = compare(numbered(old, f["zone"]), numbered(new, f["zone"]))
-                if pick is not None:                            # the description leaves out comments dropped by BIND, so match by content
-                    want = [x for n, x in enumerate(json.loads(v["detail"] or "{}").get("items") or describe(db, v["id"]).get("items", [])) if n in pick]
-                    keys = {(x["op"], x["fqdn"], x["rtype"], x["rdata"]) for x in want}
-                    ps = [(a, b) for a, b in ps if ("mod" if a and b else "new" if b else "del", (b or a)["fqdn"], (b or a)["rtype"], (b or a)["rdata"]) in keys]
+                if pick is not None:
+                    ps = picked(db, v, ps, pick)
                 ops = undo_zone(doc, ps, notes)
                 if ops:
                     req["zones"][z["id"]] = {"ops": ops}
@@ -379,8 +389,8 @@ def undo(db: DB, cid: int, only: dict | None = None) -> tuple[dict, list]:
 def back_to(db: DB, cid: int) -> tuple[dict, list, int]:
     """A request that brings every file to the state right after the change `cid`."""
     req, notes, files = {"conf": {}, "zones": {}, "files": {}}, [], db.files()
-    n = db.one("SELECT COUNT(*) n FROM changes WHERE id>%s", cid)["n"]
-    for p in [r["path"] for r in db.q("SELECT DISTINCT path FROM versions WHERE change_id>%s", cid)]:
+    n = db.one("SELECT COUNT(DISTINCT change_id) n FROM versions WHERE change_id>%s AND kind<>'cloud'", cid)["n"]
+    for p in [r["path"] for r in db.q("SELECT DISTINCT path FROM versions WHERE change_id>%s AND kind<>'cloud'", cid)]:
         v, f = db.one("SELECT * FROM versions WHERE path=%s AND change_id<=%s ORDER BY id DESC LIMIT 1", p, cid), files.get(p)
         if not v or v["content"] is None:
             continue                                            # it was not there yet, its statement in named.conf decides
