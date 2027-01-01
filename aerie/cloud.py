@@ -290,9 +290,6 @@ def plan(data: dict, zone: str, ops: list[dict]) -> dict:
     gone, new = {s["old"]["id"] for s in steps if s["old"]}, [s["new"] for s in steps if s["new"]]
     final = sorted([r for r in cur if r["id"] not in gone] + new, key=place(z))
     warn = check(final, new, z, say)
-    lost = sum(s["do"] == "delete" for s in steps)
-    if lost > 3 and lost * 2 > len(cur):
-        warn.append({"code": "many", "n": lost, "m": len(cur)})
     cn = {r["fqdn"].lower() for r in new + [s["old"] for s in steps if s["old"]] if r["rtype"] == "CNAME"}
 
     def order(s):                                                # a CNAME cannot stand beside anything else, so its place is cleared first; otherwise nothing is missing in between
@@ -322,11 +319,20 @@ def check(final: list[dict], new: list[dict], z: str, say) -> list[dict]:
     return warn
 
 
+def bulk(p: dict) -> dict | None:
+    """A change of a large part of the domain has to be confirmed on purpose. The code belongs to exactly this change of exactly this state."""
+    n = Counter(s["do"] for s in p["steps"])
+    if not (n["delete"] >= 5 or n["delete"] >= 2 and n["delete"] * 2 >= len(p["cur"]) or len(p["steps"]) >= 10):
+        return None
+    say = json.dumps([[s["do"], s["old"] and [s["old"]["id"], *ident(s["old"])], s["new"] and [*ident(s["new"])]] for s in p["steps"]] + [len(p["cur"])])
+    return {"code": hashlib.sha256(say.encode()).hexdigest()[:20], "total": len(p["cur"])}
+
+
 def _result(z: dict, p: dict) -> dict:
     a, b, path = text(p["cur"], z["name"]), text(p["final"], z["name"]), PRE + z["name"]
     n = Counter(s["do"] for s in p["steps"])
     return {"cloud": True, "zone": z["name"], "files": [{"path": path, "diff": core.udiff(a, b, path), "new": False}] if p["steps"] else [], "delete": [], "checks": [], "stop": p["stop"], "warn": p["warn"],
-            "ok": not p["stop"], "count": {"add": n["add"], "set": n["set"], "delete": n["delete"]}}
+            "ok": not p["stop"], "bulk": bulk(p), "count": {"add": n["add"], "set": n["set"], "delete": n["delete"]}}
 
 
 def preview(db: DB, zid, ops: list[dict]) -> dict:
@@ -393,7 +399,7 @@ def give_back(c: Client, z: dict, p: dict, data: dict) -> None:
             print("webglobe, returning:", e, flush=True)
 
 
-def publish(db: DB, zid, ops: list[dict], user: str, message: str = "", source: str = "ui") -> dict:
+def publish(db: DB, zid, ops: list[dict], user: str, message: str = "", source: str = "ui", sure=None) -> dict:
     """Writes the changes one record at a time. When one fails, the finished ones are returned, so that the domain is not left half changed."""
     with LOCK:
         z = zone_row(db, zid)
@@ -405,6 +411,9 @@ def publish(db: DB, zid, ops: list[dict], user: str, message: str = "", source: 
             raise CloudError("the domain is being transferred, its DNS cannot be changed now")
         if not p["steps"]:
             return {"cloud": True, "files": [], "change": None, "same": True}
+        b = bulk(p)
+        if b and (not isinstance(sure, dict) or str(sure.get("name") or "").strip().lower().rstrip(".") != z["name"] or sure.get("code") != b["code"]):
+            raise CloudError("this changes a large part of the domain and was not confirmed, or the domain changed meanwhile. Open the review again")
         c = client(db)
         db.x("UPDATE cloud_zones SET pending=%s WHERE id=%s", json.dumps([user, source, message]), z["id"])
         db.conn.commit()                                         # survives a stop of the application in the middle

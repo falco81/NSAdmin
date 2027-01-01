@@ -1,4 +1,14 @@
 {
+  "1.18.0": {
+    "en": [
+      "Nothing scrolls sideways any more: long records, comparisons and files wrap, and on a phone tables fold into blocks.",
+      "A change of a large part of a public domain, such as deleting many records or returning the whole domain to an earlier state, needs a tick, the typed name of the domain and a last confirmation. The server refuses it otherwise."
+    ],
+    "cs": [
+      "Nikde už není vodorovný posuvník: dlouhé záznamy, porovnání i soubory se zalamují a na telefonu se tabulky skládají do bloků.",
+      "Změna velké části veřejné domény, třeba smazání mnoha záznamů nebo návrat celé domény do dřívějšího stavu, vyžaduje zaškrtnutí, napsané jméno domény a poslední potvrzení. Jinak ji server odmítne."
+    ]
+  },
   "1.17.0": {
     "en": [
       "Public domains kept at domena.cz or Webglobe can be managed in Aerie through their API. Connect the account in Settings, Webglobe, and import the domains on the Zones page.",

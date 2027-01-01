@@ -3,7 +3,7 @@ import { html, useState, useEffect, Ico, Btn, Type, In, Seg, Check, Layer, Empty
 import { t, dt, lang, ago } from "./i18n.js";
 import { S, api, can, refresh, set } from "./state.js";
 import { openReview } from "./review.js";
-import { Objections } from "./cloud.js";
+import { Objections, Sure, isSure, sureOf, lastAsk } from "./cloud.js";
 
 const SRC = () => ({ ui: t("web"), manual: t("files"), import: t("import"), restore: t("restore") }), SICO = { ui: "pencil", restore: "undo-2", import: "upload", manual: "terminal" };
 /** Changes of public domains come from Webglobe, not from files. */
@@ -67,14 +67,14 @@ export const ChangeRow = ({ c }) => html`<a class="item" style="text-decoration:
 const WHY = () => ({ exists: t("is there again"), gone: t("is no longer there"), changed: t("was changed again later"), locked: t("cannot be changed here") });
 /** The dialog that takes a change back. `o.back` returns everything newer than the change. */
 export function Undo({ o, close }) {
-  const { c, back } = o, cloud = pub(c), [sel, ss] = useState(() => new Map(c.versions.map(v => [v.id, new Set(list(v).length ? list(v).map((_, n) => n) : [-1])]))), [p, sp] = useState(null), [err, se] = useState(""), [busy, sb] = useState(false);
+  const { c, back } = o, cloud = pub(c), [sel, ss] = useState(() => new Map(c.versions.map(v => [v.id, new Set(list(v).length ? list(v).map((_, n) => n) : [-1])]))), [p, sp] = useState(null), [err, se] = useState(""), [busy, sb] = useState(false), [sure, su] = useState({});
   const size = v => Math.max(1, list(v).length), total = c.versions.reduce((n, v) => n + size(v), 0), n = [...sel.values()].reduce((k, x) => k + x.size, 0), whole = n === total && can("admin");
   const body = () => back ? { back: true } : whole ? {} : { only: Object.fromEntries([...sel].filter(([, x]) => x.size).map(([k, x]) => [k, [...x].filter(i => i >= 0)])) };
   const put = (id, x) => ss(m => new Map(m).set(id, x));
-  useEffect(() => { let on = true; sp(null); se(""); if (!back && !n) return; const k = setTimeout(() => api(`/history/${c.id}/undo`, { ...body(), preview: true }).then(r => on && sp(r), e => on && se(e.message)), 200); return () => { on = false; clearTimeout(k); }; }, [sel]);
-  const run = async () => { sb(true); se(""); try { const r = await api(`/history/${c.id}/undo`, body()); close(); refresh(); published(r, cloud ? back ? t("Returned. Webglobe has the earlier records.") : t("Undone. Webglobe has the earlier records.") : back ? t("Returned. BIND is using the earlier data.") : t("Undone. BIND is using the earlier data.")); } catch (e) { se(e.message); sb(false); } };
+  useEffect(() => { let on = true; sp(null); se(""); su({}); if (!back && !n) return; const k = setTimeout(() => api(`/history/${c.id}/undo`, { ...body(), preview: true }).then(r => on && sp(r), e => on && se(e.message)), 200); return () => { on = false; clearTimeout(k); }; }, [sel]);
+  const run = async () => { if (p.bulk && !await lastAsk([p])) return; sb(true); se(""); try { const r = await api(`/history/${c.id}/undo`, { ...body(), sure: sureOf(p, sure) }); close(); refresh(); published(r, cloud ? back ? t("Returned. Webglobe has the earlier records.") : t("Undone. Webglobe has the earlier records.") : back ? t("Returned. BIND is using the earlier data.") : t("Undone. BIND is using the earlier data.")); } catch (e) { se(e.message); sb(false); } };
   const files = p ? [...p.files.map(f => f.path), ...(p.delete || [])] : [], nothing = p && !files.length, bad = p ? [...p.checks.filter(x => !x.ok), ...(p.stop || [])] : [];
-  return html`<${Layer} cls="yhu" title=${back ? t("Return to this point?") : t("Undo this change?")} width=${780} close=${close} foot=${html`<span class="grow small dim">${!p && !err && n ? t("Checking") : ""}</span><${Btn} onClick=${close}>${t("Cancel")}</${Btn}><${Btn} kind="primary" icon=${back ? "history" : "undo-2"} disabled=${!p || busy || nothing || bad.length} onClick=${run}>${busy ? t("Publishing") : back ? t("Return and publish") : whole || n === total ? t("Undo and publish") : t("Undo selected ({n})", { n })}</${Btn}>`}>
+  return html`<${Layer} cls="yhu" title=${back ? t("Return to this point?") : t("Undo this change?")} width=${780} close=${close} foot=${html`<span class="grow small dim">${!p && !err && n ? t("Checking") : ""}</span><${Btn} onClick=${close}>${t("Cancel")}</${Btn}><${Btn} kind="primary" icon=${back ? "history" : "undo-2"} disabled=${!p || busy || nothing || bad.length || !isSure(p, sure)} onClick=${run}>${busy ? t("Publishing") : back ? t("Return and publish") : whole || n === total ? t("Undo and publish") : t("Undo selected ({n})", { n })}</${Btn}>`}>
     <div class="hwho"><span class=${"yhd " + c.source}><${Ico} n=${sico(c)}/></span><div class="grow"><b>${title(c)}</b><p class="small dim">${dt(c.created)} · ${c.user} · ${src(c)} · #${c.id}</p></div></div>
     ${back ? html`<p>${cloud ? t("The public records of this domain return to the state right after this change. The newer changes stay in the history, so you can go forward again.") : t("All DNS files return to the state right after this change. The newer changes stay in the history, so you can go forward again.")}</p>${p && html`<div class="row wrap"><span class="tag warn">${t("Newer changes: {n}", { n: p.newer })}</span>${files.map(f => html`<span class="tag mono">${fbase(f)}</span>`)}</div>`}`
       : html`<p class="dim">${t("Only what is ticked is taken back. Everything that was changed later stays.")}</p>${c.versions.map(v => { const s = sel.get(v.id), full = s.size === size(v), ids = list(v).length ? list(v).map((_, i) => i) : [-1];
@@ -82,7 +82,7 @@ export function Undo({ o, close }) {
     ${err && html`<${Note} kind="bad"><p style="white-space:pre-wrap">${err}</p></${Note}>`}
     ${nothing && html`<${Note}><p>${t("There is nothing to take back, it is already so.")}</p></${Note}>`}
     ${p?.notes?.length ? html`<${Note}><p><b>${t("Left as it is now:")}</b></p><ul class="hleft">${p.notes.slice(0, 12).map(x => html`<li><span class="mono">${x.text}</span> ${WHY()[x.code]}</li>`)}</ul>${p.notes.length > 12 ? html`<p class="small">${t("{n} more", { n: p.notes.length - 12 })}</p>` : null}</${Note}>` : null}
-    ${cloud && p ? html`<${Objections} p=${p}/>` : null}${bad.filter(x => x.lines).map(x => html`<${Note} kind="bad"><p><b>${t("BIND would refuse {x}", { x: x.name })}</b></p><pre class="small" style="white-space:pre-wrap">${x.lines.join("\n")}</pre></${Note}>`)}
+    ${cloud && p ? html`<${Sure} p=${p} v=${sure} set=${su}/><${Objections} p=${p}/>` : null}${bad.filter(x => x.lines).map(x => html`<${Note} kind="bad"><p><b>${t("BIND would refuse {x}", { x: x.name })}</b></p><pre class="small" style="white-space:pre-wrap">${x.lines.join("\n")}</pre></${Note}>`)}
     ${p && !nothing && html`<details class="hdet"><summary>${cloud ? t("Exact changes") : t("Exact changes in the files")}</summary>${p.files.map(f => html`<div class="stack-s" key=${f.path}><b class="mono small">${f.path}</b><${Diff} text=${f.diff}/></div>`)}${(p.delete || []).map(f => html`<p class="bad">${t("Deletes the file {f}", { f })}</p>`)}</details>`}</${Layer}>`;
 }
 /** Says that something was published and offers to take it back at once. */

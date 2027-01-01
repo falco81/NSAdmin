@@ -1016,7 +1016,7 @@ def history_undo(req, d):
                 return {**cloud.preview(db, zid, ops), "notes": notes, "newer": n}
             db.audit(u["name"], client_ip(req), "history.back" if d.get("back") else "history.undo", f"#{cid}")
             m = d.get("message") or (f"returned to change #{cid}" if d.get("back") else f"undid change #{cid}" + (" partly" if d.get("only") else ""))
-            return cloud.publish(db, zid, ops, u["name"], m, "restore")
+            return cloud.publish(db, zid, ops, u["name"], m, "restore", d.get("sure"))
         core.lock(db, 20)
         core.absorb(db, True)
         if d.get("back"):
@@ -1654,7 +1654,7 @@ def cloud_publish(req, d):
         z = cloud.zone_row(db, req.path_params["id"])
         db.audit(u, client_ip(req), "webglobe.publish", f"{z['name']}, {len(d['ops'])}")
         db.conn.commit()
-        return cloud.publish(db, z["id"], d["ops"], u, str(d.get("message") or "").strip())
+        return cloud.publish(db, z["id"], d["ops"], u, str(d.get("message") or "").strip(), sure=d.get("sure"))
 
 
 def R(p, f, *m):

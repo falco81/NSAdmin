@@ -89,8 +89,7 @@ export function Confirm() {
 }
 export const Diff = ({ text }) => html`<div class="diff" tabindex="0">${(text || "").replace(/\n$/, "").split("\n").map(l => html`<div class=${l[0] === "+" ? "a" : l[0] === "-" ? "r" : l[0] === "@" ? "h" : ""}>${/^[+-]/.test(l) ? html`<i>${l[0]}</i>` : null}${(l[0] === "@" ? l : l.slice(1)) || " "}</div>`)}</div>`;
 export function Code({ v, set, readonly }) {
-  const n = (v || "").split("\n").length;
-  return html`<div class="code"><pre aria-hidden="true">${Array.from({ length: n }, (_, i) => i + 1).join("\n")}</pre><textarea aria-label=${t("File content")} rows=${n} readonly=${readonly} spellcheck="false" autocapitalize="off" value=${v} onInput=${e => set(e.target.value)} onKeyDown=${e => {
+  return html`<div class="code"><pre aria-hidden="true">${(v || "").split("\n").map(l => html`<span>${l || " "}</span>`)}</pre><textarea aria-label=${t("File content")} readonly=${readonly} spellcheck="false" autocapitalize="off" value=${v} onInput=${e => set(e.target.value)} onKeyDown=${e => {
     if (e.key === "Tab" && !e.shiftKey && !readonly && !e.altKey) { e.preventDefault(); const a = e.target; a.setRangeText("\t", a.selectionStart, a.selectionEnd, "end"); set(a.value); }
   }}></textarea></div>`;
 }

@@ -1,5 +1,5 @@
 // Ten ways to draw one network of the IP plan. All of them get the same data, so switching the look never changes what is shown.
-import { html, useState, Ico, Btn, Empty, toast, fail } from "./ui.js";
+import { html, useState, useEffect, Ico, Btn, Empty, toast, fail } from "./ui.js";
 import { t, ago } from "./i18n.js";
 import { S, api, set, go } from "./state.js";
 import { utc } from "./network.js";
@@ -35,6 +35,12 @@ export const Key = ({ v }) => html`<div class="ikey">${[["e-net", "N", "Network"
 
 /** One address as a square. */
 const Cell = ({ x, c, bare }) => { const b = x.d.blocks[c.b]; return html`<button type="button" class=${`ic st-${c.st}${c.edge ? " e-" + c.edge : ""}${c.pool && c.st === "free" ? " pool" : ""}${c.dim ? " dim" : ""}${c.ip === x.d.at ? " here" : ""}${wt(c.wait)}`} style=${hue(b.net)} data-i=${c.i} aria-label=${[c.ip, role(c, x.d.v), c.name].filter(Boolean).join(" ")} onClick=${() => x.open(c)}>${bare ? "" : no(c.ip)}</button>`; };
+/** How many addresses fit in one row, so that nothing has to scroll sideways. `need` is the width of one. */
+function useFit(most, need, rest) {
+  const fit = () => { const w = innerWidth - (innerWidth > 860 ? 300 : 32) - rest; let n = most; while (n > 8 && n * need > w) n /= 2; return n; }, [n, sn] = useState(fit);
+  useEffect(() => { const f = () => sn(fit()); addEventListener("resize", f); return () => removeEventListener("resize", f); }, []);
+  return n;
+}
 const Name = ({ x, b, cls = "" }) => b.net ? html`<button type="button" class=${"link ttl " + cls} onClick=${() => x.openNet(b.net.net)}>${titleOf(b.net)}</button>` : html`<span class=${"ttl " + cls}>${t("Free block")}</span>`;
 const Make = ({ x, b }) => x.ed ? html`<${Btn} cls="s" icon="plus" onClick=${() => x.create(b.cidr)}>${t("Create a network")}</${Btn}>` : null;
 const Warn = ({ b }) => b.kind === "free" && b.used ? html`<span class="tag warn">${t("{n} in use without a network", { n: b.used })}</span>` : null;
@@ -115,7 +121,7 @@ const Cards = ({ x }) => html`<div class=${"icards" + (single(x) ? " one" : "")}
 
 // ------------------------------------------------------------ 6 lanes of 32 addresses
 function Lanes({ x }) {
-  const N = Math.min(32, x.d.cells.length), rows = [...Array(x.d.cells.length / N).keys()];
+  const N = Math.min(useFit(32, 31, 62), x.d.cells.length), rows = [...Array(x.d.cells.length / N).keys()];
   return html`<div class="tw"><div class="lanes" style=${`--k:${N}`}>${rows.map(r => { const a = r * N, e = a + N; return html`<div class="lane" key=${r}><span class="mono small dim">${tail(x.d.cells[a].ip)}</span>${x.d.blocks.filter(b => b.s < e && b.s + b.n > a).map(b => { const s = Math.max(b.s, a), n = Math.min(b.s + b.n, e) - s; if (b.s < a) return html`<div key=${b.cidr} class=${"lbar more" + (b.kind === "free" ? " none" : "")} style=${`${hue(b.net)};grid-column:${s - a + 2}/span ${n}`} title=${`${cidrOf(b)} ${titleOf(b.net)}`}></div>`; return html`<div key=${b.cidr} class=${"lbar" + (b.kind === "free" ? " none" : "")} style=${`${hue(b.net)};grid-column:${s - a + 2}/span ${n}`} title=${`${b.cidr} ${titleOf(b.net)}`}><${Name} x=${x} b=${b} cls="cut"/>${n > 4 && html`<span class="mono small">${cut(b) ? "/" + b.net.p : tail(b.cidr)}</span>`}${n > 11 && html`<span class="nw">${vlanOf(b.net)}</span>`}${n > 15 && html`<span class="grow"></span><span class="nw small">${b.net ? used(b) : html`<${Make} x=${x} b=${b}/>`}</span>`}</div>`; })}
     ${x.d.cells.slice(a, e).map((c, i) => html`<div key=${"c" + c.i} class="lc" style=${`grid-column:${i + 2}`}><${Cell} x=${x} c=${c}/></div>`)}</div>`; })}</div></div>`;
 }
@@ -140,7 +146,7 @@ const Range = ({ x }) => html`<div class="stack"><${Tiles} s=${x.d.around} cur=$
 
 // ------------------------------------------------- 10 prefixes and rows of 16 addresses
 function Rows16({ x }) {
-  const N = Math.min(16, x.d.cells.length), rows = [...Array(x.d.cells.length / N).keys()], here = [...x.d.over, x.d.known].filter(Boolean).map(n => n.net);
+  const N = Math.min(useFit(16, 34, 124), x.d.cells.length), rows = [...Array(x.d.cells.length / N).keys()], here = [...x.d.over, x.d.known].filter(Boolean).map(n => n.net);
   return html`<div class=${"l10" + (x.d.peers.length ? "" : " one")}>${x.d.peers.length ? html`<ul class="panel ipeers">${x.d.peers.map(n => html`<li key=${n.net}><button type="button" aria-current=${here.includes(n.net) ? "true" : undefined} style=${hue(n)} onClick=${() => x.openNet(n.net)}><i class="sw"></i><span class="grow"><span class="row between"><b class="cut">${titleOf(n)}</b><span class="small dim nw">${vlanOf(n)}</span></span><span class="mono small dim">${n.net}</span></span></button></li>`)}</ul>` : null}
     <div class="tw"><div class="r16" style=${`--k:${N}`}><span></span>${[...Array(N).keys()].map(i => html`<span class="mono small dim ctr">${x.d.v === 6 ? i.toString(16) : "+" + i}</span>`)}${rows.map(r => { const a = r * N, l = x.d.blocks.filter(b => b.s < a + N && b.s + b.n > a), b = l[0], start = b.s >= a; return html`<div class="rl" key=${"l" + r} style=${hue(l.length === 1 ? b.net : null)}>${l.length > 1 ? html`<span class="cut">${l.filter(y => y.net).map(y => titleOf(y.net)).join(", ") || t("Free block")}</span>` : start ? html`<${Name} x=${x} b=${b} cls="cut"/>` : null}<span class="mono small dim">${tail(x.d.cells[a].ip)}</span></div>${x.d.cells.slice(a, a + N).map(c => html`<${Cell} key=${c.i} x=${x} c=${c}/>`)}`; })}</div></div></div>`;
 }

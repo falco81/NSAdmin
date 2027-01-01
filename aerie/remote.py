@@ -338,7 +338,7 @@ def restore_md(m: dict, name: str) -> str:
 
 You need the **password of the backups**. It is not in this file and nobody can open the backup without it.
 
-**In it:** the whole database of Aerie (users, settings, history, IP plan, routers, targets of backups), the key that opens stored passwords, the certificate of the web, the whole BIND configuration with all zones and keys, the installation package of Aerie, and the settings of the server (network, firewall, name resolution, cron, nginx, SSH service, system services) with the list of its packages.
+**In it:** the whole database of Aerie (users, settings, history, IP plan, routers, targets of backups, the connection to Webglobe with the last read public records and their history; restoring writes nothing to Webglobe), the key that opens stored passwords, the certificate of the web, the whole BIND configuration with all zones and keys, the installation package of Aerie, and the settings of the server (network, firewall, name resolution, cron, nginx, SSH service, system services) with the list of its packages.
 
 **Not in it:** programs of the system, which are installed again, log files, private keys of the SSH service, and accounts of the system with their passwords.
 {f"{chr(10)}**These files could not be stored, copy them yourself:**{chr(10)}{missing}{chr(10)}" if missing else ""}

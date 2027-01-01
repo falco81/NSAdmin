@@ -56,26 +56,36 @@ const STOP = () => ({
 });
 /** Why it cannot be published and what is suspicious about it. */
 export const Objections = ({ p }) => html`${(p.stop || []).map(x => html`<${Note} kind="bad"><p><b class="mono">${x.name}</b><br/>${STOP()[x.code]}${x.now ? html`<br/><span class="dim">${t("Now there: {v}", { v: x.now })}</span>` : null}</p></${Note}>`)}
-  ${(p.warn || []).map(x => html`<${Note}><p>${x.name ? html`<b class="mono">${x.name}</b><br/>` : null}${x.code === "private" ? t("{ip} is a private address. Nobody on the internet can reach it, it probably belongs to the local zone.", { ip: x.ip }) : x.code === "nowhere" ? t("It points to {x}, which has no public record.", { x: x.to }) : t("This deletes {n} of {m} records of the domain.", { n: x.n, m: x.m })}</p></${Note}>`)}`;
+  ${(p.warn || []).map(x => html`<${Note}><p>${x.name ? html`<b class="mono">${x.name}</b><br/>` : null}${x.code === "private" ? t("{ip} is a private address. Nobody on the internet can reach it, it probably belongs to the local zone.", { ip: x.ip }) : t("It points to {x}, which has no public record.", { x: x.to })}</p></${Note}>`)}`;
 
+/** A change of a large part of a public domain: a tick, the typed name and a last question. The server asks for the same. */
+export const sureOf = (p, v) => p?.bulk ? { name: v?.name || "", code: p.bulk.code } : undefined;
+export const isSure = (p, v) => !p?.bulk || !!v?.read && (v.name || "").trim().toLowerCase().replace(/\.$/, "") === p.zone;
+export const Sure = ({ p, v = {}, set: put }) => p.bulk ? html`<div class="sureb"><div class="row top"><${Ico} n="triangle-alert" cls="bad"/><div class="grow stack-s"><b>${t("This changes a large part of the domain {z}", { z: p.zone })}</b>
+  <p>${t("Deleted: {d}, changed: {c}, added: {a}. The domain now has {n} records.", { d: p.count.delete, c: p.count.set, a: p.count.add, n: p.bulk.total })} ${t("Web, mail and everything else on this domain can stop working for the whole internet.")}</p></div></div>
+  <label class="row top"><input type="checkbox" checked=${!!v.read} onChange=${e => put({ ...v, read: e.target.checked })}/><span>${t("I have read the list of changes below and want all of them.")}</span></label>
+  <${Field} label=${t("Type the name of the domain: {z}", { z: p.zone })}><${In} mono v=${v.name || ""} set=${x => put({ ...v, name: x })} autocomplete="off" disabled=${!v.read}/></${Field}></div>` : null;
+export const lastAsk = l => !l.length || confirm({ title: t("Really rewrite the public DNS?"), text: t("Last question. {z}: the records change on the internet right after this.", { z: l.map(p => `${p.zone} (${p.count.delete} ${t("deleted")}, ${p.count.set} ${t("changed")}, ${p.count.add} ${t("added")})`).join(", ") }), yes: t("Yes, write it"), danger: true });
 export const openPush = ids => set({ push: { ids, k: Date.now() } });
 /** Review of changes that go to the internet. Every domain is published on its own. */
 export function Push({ o, close }) {
-  const [p, sp] = useState({}), [err, se] = useState({}), [msg, sm] = useState(""), [busy, sb] = useState(""), [n, again] = useState(0), ids = o.ids.filter(i => S.draft[i]);
-  useEffect(() => { let on = true; sp({}); se({}); (async () => { for (const i of ids) { try { const r = await api(`/cloud/${i.slice(1)}/preview`, { ops: publicOps(i) }); if (!on) return; sp(x => ({ ...x, [i]: r })); } catch (e) { if (!on) return; se(x => ({ ...x, [i]: e.message })); } } })(); return () => { on = false; }; }, [n]);
+  const [p, sp] = useState({}), [err, se] = useState({}), [msg, sm] = useState(""), [busy, sb] = useState(""), [n, again] = useState(0), [sure, su] = useState({}), ids = o.ids.filter(i => S.draft[i]);
+  useEffect(() => { let on = true; sp({}); se({}); su({}); (async () => { for (const i of ids) { try { const r = await api(`/cloud/${i.slice(1)}/preview`, { ops: publicOps(i) }); if (!on) return; sp(x => ({ ...x, [i]: r })); } catch (e) { if (!on) return; se(x => ({ ...x, [i]: e.message })); } } })(); return () => { on = false; }; }, [n]);
   const ready = ids.length && ids.every(i => p[i]) && !Object.keys(err).length, stop = ids.some(i => p[i]?.stop.length), empty = ready && ids.every(i => !p[i].files.length);
+  const held = ids.some(i => !isSure(p[i], sure[i]));
   const run = async () => {
+    if (!await lastAsk(ids.map(i => p[i]).filter(x => x.bulk))) return;
     for (const i of ids.slice()) {
       sb(zoneById(i)?.name || i);
-      try { const r = await api(`/cloud/${i.slice(1)}/publish`, { ops: publicOps(i), message: msg }); clearDraft(i); if (!r.same) published(r, t("Published to the internet: {z}", { z: zoneById(i)?.name || i })); }
+      try { const r = await api(`/cloud/${i.slice(1)}/publish`, { ops: publicOps(i), message: msg, sure: sureOf(p[i], sure[i]) }); clearDraft(i); if (!r.same) published(r, t("Published to the internet: {z}", { z: zoneById(i)?.name || i })); }
       catch (e) { se({ [i]: e.message }); sb(""); refresh(); return; }
     }
     close(); refresh();
   };
-  return html`<${Layer} title=${t("Publish to the internet")} width=${920} close=${() => !busy && close()} foot=${html`<div class="grow"><${In} v=${msg} set=${sm} placeholder=${t("Note for the history (optional)")} aria-label=${t("Note for the history (optional)")} maxlength="300"/></div><${Btn} disabled=${!!busy} onClick=${close}>${t("Cancel")}</${Btn}>${empty || Object.keys(err).length ? html`<${Btn} onClick=${() => again(n + 1)} icon="refresh-cw">${t("Check again")}</${Btn}>` : null}<${Btn} kind="primary" icon="cloud" disabled=${!ready || !!busy || stop || empty} onClick=${run}>${busy ? t("Publishing") : t("Publish to the internet")}</${Btn}>`}>
+  return html`<${Layer} title=${t("Publish to the internet")} width=${920} close=${() => !busy && close()} foot=${html`<div class="grow"><${In} v=${msg} set=${sm} placeholder=${t("Note for the history (optional)")} aria-label=${t("Note for the history (optional)")} maxlength="300"/></div><${Btn} disabled=${!!busy} onClick=${close}>${t("Cancel")}</${Btn}>${empty || Object.keys(err).length ? html`<${Btn} onClick=${() => again(n + 1)} icon="refresh-cw">${t("Check again")}</${Btn}>` : null}<${Btn} kind="primary" icon="cloud" disabled=${!ready || !!busy || stop || empty || held} onClick=${run}>${busy ? t("Publishing") : t("Publish to the internet")}</${Btn}>`}>
     <${Note} icon="cloud"><p>${t("These are live public records. They are compared with the present state at Webglobe and written one by one. When one of them fails, the finished ones are returned.")}</p></${Note}>
     ${ids.map(i => { const x = p[i], c = x?.count; return html`<section class="stack-s" key=${i}><div class="row wrap"><${Ico} n="cloud"/><h3>${zoneById(i)?.name || i}</h3>${c ? html`${c.add ? html`<span class="wb new"><${Ico} n="plus"/>${c.add} ${t("added")}</span>` : null}${c.set ? html`<span class="wb mod"><${Ico} n="pencil"/>${c.set} ${t("changed")}</span>` : null}${c.delete ? html`<span class="wb del"><${Ico} n="trash-2"/>${c.delete} ${t("deleted")}</span>` : null}` : null}</div>
-      ${err[i] ? html`<${Note} kind="bad"><p style="white-space:pre-wrap">${err[i]}</p></${Note}>` : !x ? html`<${Load}/>` : html`<${Objections} p=${x}/>${x.files.map(f => html`<${Diff} text=${f.diff}/>`)}${!x.files.length && !x.stop.length ? html`<p class="dim">${t("There is no difference to publish.")}</p>` : null}`}</section>`; })}${!ids.length ? html`<p class="dim">${t("There is no difference to publish.")}</p>` : null}</${Layer}>`;
+      ${err[i] ? html`<${Note} kind="bad"><p style="white-space:pre-wrap">${err[i]}</p></${Note}>` : !x ? html`<${Load}/>` : html`<${Sure} p=${x} v=${sure[i]} set=${v => su(o => ({ ...o, [i]: v }))}/><${Objections} p=${x}/>${x.files.map(f => html`<${Diff} text=${f.diff}/>`)}${!x.files.length && !x.stop.length ? html`<p class="dim">${t("There is no difference to publish.")}</p>` : null}`}</section>`; })}${!ids.length ? html`<p class="dim">${t("There is no difference to publish.")}</p>` : null}</${Layer}>`;
 }
 
 // ---------------------------------------------------------------- settings

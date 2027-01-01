@@ -190,9 +190,10 @@ Domains kept at domena.cz or Webglobe are managed through the Webglobe API, next
 - **Editing** uses the same form, draft, search and deleting as local zones. Public changes have their own line and button in the bar with unpublished changes, local DNS never changes with them.
 - **Publishing** first reads the domain again. When a record was changed at Webglobe meanwhile, nothing is written. Only the changed records are sent, one by one, and when one fails, the finished ones are returned.
 - **Warnings** before publishing: private addresses, names without a public record, deleting many records.
+- **Large changes** (5 or more deleted records, half of the domain, or 10 or more changes at once) need a tick, the typed name of the domain and a last confirmation. This applies to undo and return as well, and the server refuses them without it.
 - **Only shown:** name servers of the domain itself, SOA, DNSSEC and record types the form does not know.
 - **Changes made at Webglobe** are loaded every 15 minutes, when the page of the domain is opened, or with *Read again*. They appear in the history and can be undone as well.
-- **Backups** contain the connection, the last read records and their history. Restoring a backup never writes to Webglobe, use the history to return public records.
+- **Backups** contain the connection, the last read records and their history. Restoring a backup never writes to Webglobe. To return a whole domain, open its history after the restore and choose *Return to this point*.
 
 ### Backups
 
