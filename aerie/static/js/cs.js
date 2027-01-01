@@ -1434,5 +1434,15 @@ export const CS = {
   "Verifications and services written under the name.": "Ověření a služby zapsané pod tímto jménem.",
   "What else should be deleted?": "Co smazat s tím?",
   "Without the name they would translate the address to something that no longer exists.": "Bez jména by překládaly adresu na něco, co už neexistuje.",
+  "This check reads published records. Changes waiting in the draft are not in it yet.": "Kontrola čte publikované záznamy. Změny, které čekají v návrhu, v ní ještě nejsou.",
+  "Waiting for publishing:": "Čeká na zveřejnění:",
+  "will be added": "přidá se",
+  "will be changed": "změní se",
+  "The address will be free after you publish.": "Adresa bude volná, až změny zveřejníte.",
+  "Other names and reverse records of the address, each with everything that belongs to it.": "Další jména a reverzní záznamy této adresy, každý se vším, co k němu patří.",
+  "Others may use it too. Delete it only if nobody needs it.": "Mohou ho používat i jiní. Smažte ho, jen když už ho nikdo nepotřebuje.",
+  "Others on the same address": "Další na stejné adrese",
+  "The name keeps another address, so these will still work.": "Jménu zůstává jiná adresa, takže budou fungovat dál.",
+  "Where it points": "Kam ukazuje",
 };
 export const CS_N = { zone: ["zóna", "zóny", "zón"], record: ["záznam", "záznamy", "záznamů"], change: ["změna", "změny", "změn"], file: ["soubor", "soubory", "souborů"], selected: ["vybraný", "vybrané", "vybraných"] };

@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo, Ico, Btn, Type, Field, In, Pick, Ar
 import { t, lang } from "./i18n.js";
 import { S, api, set, stage, zoneOf, relName, openHost } from "./state.js";
 import { useAddress, withDraft, ptrAdd, ptrTo } from "./host.js";
+import { low, mapNow, waiting } from "./pending.js";
 import { askDelete } from "./remove.js";
 import { labelOf, whois, stable6, norm6 } from "./network.js";
 import { RR, FAMILIES, rrInfo, parseRdata, buildRdata, validate, defaults, fixHost, quote, unquote, ip6 } from "./rr.js";
@@ -163,7 +164,7 @@ function AplField({ v, set: put }) {
   return html`<${Area} mono v=${x} set=${s => { sx(s); put(s.split(/\s+/).filter(Boolean).map(a => { const n = a[0] === "!", b = a.replace(/^!/, ""); return (n ? "!" : "") + (b.includes(":") ? "2:" : "1:") + (b.includes("/") ? b : b + (b.includes(":") ? "/128" : "/32")); }).join(" ")); }} placeholder=${"192.168.0.0/16\n!192.168.5.0/24"}/>`;
 }
 function FreeIp({ v, put }) {
-  const [n, sn] = useState(null); useEffect(() => { api("/ipmap").then(d => sn(d.nets.filter(x => Object.keys(x.hosts).length))).catch(() => sn([])); }, []);
+  const [m, sm] = useState(null), n = m && mapNow(m).nets.filter(x => Object.keys(x.hosts).length); useEffect(() => { api("/ipmap").then(sm, () => sm({ nets: [] })); }, []);
   const [net, ss] = useState(""); if (!n?.length) return null; const cur = n.find(x => x.net === net) || n[0], free = []; const dh = cur.dhcp, busy = i => dh && (dh.leases[i] || dh.arp[i] || dh.pools.some(([a, b]) => i >= a && i <= b)); for (let i = 2; i < 255 && free.length < 8; i++) if (!cur.hosts[i] && !busy(i)) free.push(i);
   return html`<div class="grid2"><${Field} label=${t("Network")}><${Sel} v=${cur.net} set=${ss} opts=${n.map(x => [x.net, x.net + ".0/24"])}/></${Field}><div class="field"><span class="lab">${t("Free addresses")}</span><div class="row wrap">${free.map(i => html`<button type="button" class="btn s" onClick=${() => put({ ip: cur.net + "." + i })}>.${i}</button>`)}</div>${dh ? html`<div class="hint">${t("Without DHCP ranges, leases and addresses seen on the network.")}</div>` : null}</div></div>`;
 }
@@ -174,8 +175,11 @@ function HostField({ v, set: put, full, ...p }) {
   const [d, sd] = useState({ names: [], exact: null }), q = full.replace(/\.$/, "").toLowerCase(), raw = (v || "").trim().replace(/\.$/, "");
   useEffect(() => { let live = true; const h = setTimeout(() => api("/names?q=" + encodeURIComponent(raw === "@" ? "" : raw)).then(r => live && sd(o => ({ ...o, names: r.names })), () => { }), 180); return () => { live = false; clearTimeout(h); }; }, [raw]);
   useEffect(() => { let live = true; sd(o => ({ ...o, exact: null })); if (!raw || !q) return; const h = setTimeout(() => api("/names?q=" + encodeURIComponent(q)).then(r => live && sd(o => ({ ...o, exact: r.exact })), () => { }), 350); return () => { live = false; clearTimeout(h); }; }, [q]);
+  // names that exist only in the draft are offered too, and those it deletes say so
+  const names = waiting().filter(p => /^(A|AAAA|CNAME)$/.test(p.rtype)), leaves = n => names.some(p => p.gone && low(p.fqdn) === low(n)) && !names.some(p => !p.gone && low(p.fqdn) === low(n));
+  const fresh = have => [...new Map(names.filter(p => !p.gone && low(p.fqdn).includes(raw.toLowerCase()) && !have.some(h => low(h.name) === low(p.fqdn))).map(p => [low(p.fqdn), { name: p.fqdn + ".", types: p.rtype, ip: p.ip, wait: p.wait }])).values()];
   const drafted = () => Object.entries(S.draft).some(([z, l]) => { const zn = S.zones.find(x => x.id === +z)?.name; return zn && l.some(o => o.op !== "delete" && o.name && (o.name === "@" ? zn : o.name.endsWith(".") ? o.name.slice(0, -1) : `${o.name}.${zn}`).toLowerCase() === q); });
-  return html`<div class="stack-s"><${Pick} mono v=${v} set=${put} opts=${d.names.map(n => ({ v: n.name, l: n.name.slice(0, -1), s: [n.types, n.ip].filter(Boolean).join(" ") }))} ...${p}/>${d.exact === false && !drafted() ? html`<p class="small warn">${t("{x} does not exist in your zones yet.", { x: q })}</p>` : null}</div>`;
+  return html`<div class="stack-s"><${Pick} mono v=${v} set=${put} opts=${[...fresh(d.names), ...d.names].map(n => ({ v: n.name, l: n.name.slice(0, -1), s: [n.types, n.ip, leaves(n.name) ? t("will be deleted") : n.wait && t("will be added")].filter(Boolean).join(" ") }))} ...${p}/>${d.exact === false && !drafted() ? html`<p class="small warn">${t("{x} does not exist in your zones yet.", { x: q })}</p>` : null}</div>`;
 }
 /** An address: offers devices known from the network. */
 const IpField = ({ six, ...p }) => { const l = (S.dhcp?.devices || []).flatMap(d => d.ips.filter(a => a.ip.includes(":") === six && a.kind !== "random" && !/^fe80:/i.test(a.ip)).map(a => ({ v: a.ip, s: [labelOf(d) || d.host || d.name, d.mac].filter(Boolean).join(", ") }))); return html`<${Pick} mono opts=${l} ...${p}/>`; };

@@ -498,9 +498,18 @@ def address(req):
 
 
 @api("editor", body=True)
+def published(req, d):
+    """Published values of records that the draft changes or deletes."""
+    ids = [int(i) for i in d["ids"][:5000]]
+    with connect() as db:
+        l = db.q(f"SELECT r.id, r.name, r.fqdn, r.rtype, r.rdata, r.comment, z.name zone FROM records r JOIN zones z ON z.file_id=r.file_id WHERE r.kind='record' AND r.id IN ({', '.join(['%s'] * len(ids))})", *ids) if ids else []
+    return {"records": [{"id": r["id"], "fqdn": core.shown(r["name"], r["fqdn"], r["zone"]), "rtype": r["rtype"], "rdata": r["rdata"], "comment": r["comment"]} for r in l]}
+
+
+@api("editor", body=True)
 def related_records(req, d):
     """What else belongs to records that are going to be deleted. Nothing is changed here."""
-    items = [{"id": int(i["id"]) if i.get("id") else None, "zone": str(i["zone"]), "fqdn": str(i["fqdn"]), "rtype": str(i["rtype"]), "rdata": str(i["rdata"])} for i in d["items"][:5000]]
+    items = [{"id": i.get("id"), "zone": str(i["zone"]), "fqdn": str(i["fqdn"]), "rtype": str(i["rtype"]), "rdata": str(i["rdata"])} for i in d["items"][:5000]]
     with connect() as db:
         rows = db.q("SELECT r.id, r.name, r.fqdn, r.rtype, r.rdata, r.comment, z.id zone_id, z.name zone FROM records r JOIN zones z ON z.file_id=r.file_id JOIN files f ON f.id=z.file_id "
                     "JOIN files c ON c.id=z.conf_file_id WHERE r.kind='record' AND z.type='master' AND f.writable=1 AND c.path NOT LIKE %s ORDER BY z.pos, r.pos", BUILTIN)
@@ -508,7 +517,7 @@ def related_records(req, d):
         z = dotted(r["zone"])
         r["fqdn"] = full = core.shown(r["name"], r["fqdn"], r["zone"])
         r["name"] = "@" if full.lower() == z.lower() else full[:-len(z) - 1] if full.lower().endswith("." + z.lower()) else full
-    return {"records": related.find(rows, items)}
+    return {"records": related.find(related.merged(rows, d.get("draft") or {}), items)}
 
 
 @api()
@@ -1479,7 +1488,7 @@ async def lifespan(_):
 app = Starlette(lifespan=lifespan, routes=[
     R("/login", login, "POST"), R("/logout", logout, "POST"), R("/me", me), R("/me", me_save, "POST"),
     R("/users", users), R("/users", user_save, "POST"), R("/users/{id:int}", user_save, "POST"),
-    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/related", related_records, "POST"), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
+    R("/overview", overview), R("/ipmap", ipmap), R("/ipam", ipam_view), R("/ipam/net", ipam_net), R("/ipam/free", ipam_free), R("/ipam/check", ipam_check), R("/ipam/refs", ipam_refs), R("/ipam/look", ipam_look, "POST"), R("/ipam.csv", ipam_csv), R("/ipam/{act}", ipam_save, "POST"), R("/address", address), R("/related", related_records, "POST"), R("/published", published, "POST"), R("/secondaries", secondary_state), R("/health", health), R("/stats", stats), R("/samples", samples), R("/logs", logs),
     R("/zones", zones), R("/zones/{id:int}", zone_get), R("/zones/{id:int}/text", zone_text), R("/zones/{id:int}/status", zone_status),
     R("/zones/{id:int}/export", zone_export), R("/zones/{id:int}/import", zone_import, "POST"),
     R("/preview", preview, "POST"), R("/publish", publish, "POST"), R("/drift", drift), R("/drift", drift_solve, "POST"),

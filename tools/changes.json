@@ -1,4 +1,22 @@
 {
+  "1.14.0": {
+    "en": [
+      "Changes waiting in the draft are visible everywhere before they are published: in the search, on the overview, in address maps, in the IP plan, among devices and leases and in the panel of an address.",
+      "What will be added is green, what will be changed is amber with the old value crossed out, and what will be deleted is red and crossed out.",
+      "Address maps and the IP plan list the waiting changes of the network above the map, a click leads to the address.",
+      "An address used only in the draft is not offered as free, and its name can already be chosen as a target of other records.",
+      "The search shows reverse records by their address.",
+      "Deleting a record lists everything connected with it: other names and reverse records of the same address with all that belongs to them, and where an alias points. Only the exact reverse record is still selected in advance."
+    ],
+    "cs": [
+      "Změny, které čekají v návrhu, jsou vidět všude ještě před zveřejněním: ve vyhledávání, v přehledu, v mapách adres, v IP plánu, u zařízení a zápůjček i v panelu adresy.",
+      "Co přibude, je zelené, co se změní, je žluté s přeškrtnutou starou hodnotou, a co se smaže, je červené a přeškrtnuté.",
+      "Mapy adres a IP plán vypisují čekající změny sítě nad mapou, kliknutí vede na adresu.",
+      "Adresa použitá jen v návrhu se nenabízí jako volná a její jméno už jde vybrat jako cíl jiných záznamů.",
+      "Vyhledávání ukazuje reverzní záznamy podle adresy.",
+      "Při mazání záznamu je v seznamu vše, co s ním souvisí: i další jména a reverzní záznamy téže adresy se vším, co k nim patří, a cíl aliasu. Předem vybraný zůstává jen přesně odpovídající reverzní záznam."
+    ]
+  },
   "1.13.0": {
     "en": [
       "A record can be deleted right in its editor.",

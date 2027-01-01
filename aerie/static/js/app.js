@@ -12,7 +12,8 @@ import { Addresses } from "./map.js";
 import { Ipam } from "./ipam.js";
 import { Backups } from "./remote.js";
 import { DeleteRecords } from "./remove.js";
-import { Overview, Zones, ZonePage, Health, Tools, History, Admin } from "./views.js";
+import { Wait, revOf, searchNow } from "./pending.js";
+import { displayRecs, Overview, Zones, ZonePage, Health, Tools, History, Admin } from "./views.js";
 
 const theme = () => document.documentElement.dataset.theme;
 const store = (k, v) => { try { localStorage[k] = v; } catch { /* storage blocked */ } };
@@ -36,11 +37,11 @@ function Palette({ close }) {
   const [q, sq] = useState(""), [r, sr] = useState([]), [i, si] = useState(0), ref = useRef();
   const pages = [["/", t("Overview")], ["/zones", t("Zones")], ["/addresses", t("Addresses")], ["/ipam", t("IP plan")], ["/network", t("Network")], ["/statistics", t("Statistics")], ["/health", t("Zone check")], ["/config", t("Server configuration")], ["/tools", t("Tools")], ["/history", t("History")], ...(can("admin") ? [["/backups", t("Backups")]] : []), ["/settings", t("Settings")]];
   useEffect(() => { si(0); if (q.trim().length < 2) { sr([]); return; } const h = setTimeout(() => api("/search?q=" + encodeURIComponent(q)).then(d => sr(d.results), () => { }), 130); return () => clearTimeout(h); }, [q]);
-  const l = [...S.zones.filter(z => q && !z.builtin && z.name.includes(q.toLowerCase())).slice(0, 5).map(z => ({ a: "/zones/" + z.id, k: t("zone"), n: z.name, v: z.file })), ...pages.filter(p => !q || p[1].toLowerCase().includes(q.toLowerCase())).map(p => ({ a: p[0], k: t("page"), n: p[1], v: "" })), ...r.map(x => ({ rec: x, n: x.fqdn.replace(/\.$/, ""), v: x.rdata }))];
-  const pick = async x => { close(); if (!x) return; if (x.rec) { go("/zones/" + x.rec.zone_id); if (can("editor")) { const z = await api("/zones/" + x.rec.zone_id), it = z.items.find(y => y.id === x.rec.id); if (it && z.editable) openEditor({ zone: z, item: { ...it, dispName: it.fqdn === z.name + "." ? "@" : it.inherits || it.name.endsWith(".") ? it.fqdn.slice(0, -z.name.length - 2) : it.name } }); } } else go(x.a); };
+  const l = [...S.zones.filter(z => q && !z.builtin && z.name.includes(q.toLowerCase())).slice(0, 5).map(z => ({ a: "/zones/" + z.id, k: t("zone"), n: z.name, v: z.file })), ...pages.filter(p => !q || p[1].toLowerCase().includes(q.toLowerCase())).map(p => ({ a: p[0], k: t("page"), n: p[1], v: "" })), ...searchNow(q, r).map(x => ({ rec: x, n: x.rtype === "PTR" && revOf(x.fqdn) || x.fqdn.replace(/\.$/, ""), v: x.rdata }))];
+  const pick = async x => { close(); if (!x) return; if (x.rec) { go("/zones/" + x.rec.zone_id); if (can("editor") && x.rec.wait !== "del") { const z = await api("/zones/" + x.rec.zone_id), { out, add } = displayRecs(z, z.items || []), it = x.rec.key ? add.find(y => y.key === x.rec.key) : out.find(y => y.id === x.rec.id); if (it && z.editable) openEditor({ zone: z, item: it }); } } else go(x.a); };
   useEffect(() => { ref.current?.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }, [i]);
   return html`<${Layer} close=${close} cls="palette" width=${720}><input class="in" placeholder=${t("Find a record, address, zone or page")} aria-label=${t("Search")} value=${q} onInput=${e => sq(e.target.value)} onKeyDown=${e => { if (e.key === "ArrowDown") { e.preventDefault(); si(Math.min(i + 1, l.length - 1)); } if (e.key === "ArrowUp") { e.preventDefault(); si(Math.max(0, i - 1)); } if (e.key === "Enter") { e.preventDefault(); pick(l[i]); } }}/>
-    <ul ref=${ref} role="listbox">${l.map((x, k) => html`<li role="option" aria-selected=${String(k === i)}><a class=${k === i ? "on" : ""} onMouseMove=${() => k !== i && si(k)} onClick=${() => pick(x)}>${x.rec ? html`<${Type} v=${x.rec.rtype}/>` : html`<span class="faint small">${x.k}</span>`}<span class=${"cut " + (x.rec ? "mono" : "")}>${x.n}</span><span class="cut dim mono small">${x.v}</span></a></li>`)}${!l.length && html`<li class="empty">${t("Nothing matches.")}</li>`}</ul></${Layer}>`;
+    <ul ref=${ref} role="listbox">${l.map((x, k) => html`<li role="option" aria-selected=${String(k === i)}><a class=${(k === i ? "on" : "") + (x.rec?.wait ? " wt-" + x.rec.wait : "")} onMouseMove=${() => k !== i && si(k)} onClick=${() => pick(x)}>${x.rec ? html`<${Type} v=${x.rec.rtype}/>` : html`<span class="faint small">${x.k}</span>`}<span class=${"cut " + (x.rec ? "mono nmx" : "")} title=${x.rec ? x.rec.fqdn : ""}>${x.n}</span><span class="row pv"><span class="cut dim mono small nmx">${x.v}${x.rec?.was ? html` <s>${x.rec.was.rdata !== x.v ? x.rec.was.rdata : x.rec.was.fqdn.replace(/\.$/, "")}</s>` : ""}</span>${x.rec?.wait && html`<${Wait} w=${x.rec.wait}/>`}</span></a></li>`)}${!l.length && html`<li class="empty">${t("Nothing matches.")}</li>`}</ul></${Layer}>`;
 }
 function Drift({ close }) {
   const [d, sd] = useState(null), [b, sb] = useState(false); useEffect(() => { api("/drift?full=1").then(x => sd(x.drift), fail); }, []);

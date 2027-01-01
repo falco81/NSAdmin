@@ -12,7 +12,7 @@ NSAdmin is the name of the repository. The application, its services and its fol
 ## What it does
 
 - **Keeps your files.** Comments, blank lines, order and column alignment stay byte for byte the same except for what you change.
-- **Draft, preview, publish.** Changes collect in a draft. Before publishing you see the exact difference in each file. If BIND refuses the result, everything goes back.
+- **Draft, preview, publish.** Changes collect in a draft. They are visible at once in the search, maps and lists, marked as not published yet. Before publishing you see the exact difference in each file. If BIND refuses the result, everything goes back.
 - **All record types** with a form for each one, from A and MX to SRV, CAA, TLSA, SVCB and DKIM, or a plain text line.
 - **Address map** of IPv4 and IPv6 networks. An IPv6 network is shown in sections of 256 addresses around the addresses in use, and any typed address opens the section around it. Click an address to see and edit every A, AAAA and PTR record that belongs to it.
 - **IP plan.** Subnets, VLANs, gateways and broadcasts of IPv4 and IPv6 in ten looks, from a coloured sheet to a map. MikroTik, DHCP and DNS fill it in, you add customers, contacts and notes.

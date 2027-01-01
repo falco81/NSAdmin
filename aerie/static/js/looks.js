@@ -3,6 +3,7 @@ import { html, useState, Ico, Btn, Empty, toast, fail } from "./ui.js";
 import { t, ago } from "./i18n.js";
 import { S, api, set, go } from "./state.js";
 import { utc } from "./network.js";
+import { Wait, waiting, wt } from "./pending.js";
 
 const HUE = { blue: "address", gold: "service", green: "text", violet: "alias", coral: "mail", pink: "security", teal: "dnssec" };
 export const COLORS = Object.keys(HUE);
@@ -30,10 +31,10 @@ const Use = ({ b }) => b.net?.v === 6 ? null : html`<span class="use"><i style=$
 const Vlan = ({ n }) => n?.vlan ? html`<span class="vtag">${vlanOf(n)}</span>` : null;
 const cellsOf = (x, b) => x.d.cells.slice(b.s, b.s + b.n);
 
-export const Key = ({ v }) => html`<div class="ikey">${[["e-net", "N", "Network"], ["e-gw", "G", "Gateway"], ["e-bc", "B", v === 6 ? t("Last address") : "Broadcast"], ["st-dns", "", t("name in DNS")], ["st-dev", "", t("on the network")], ["st-res", "", t("reserved")], ["st-free", "", t("free")]].map(([k, l, n]) => html`<span><i class=${"ic " + k} style=${hue("blue")}>${l}</i>${n}</span>`)}</div>`;
+export const Key = ({ v }) => html`<div class="ikey">${[["e-net", "N", "Network"], ["e-gw", "G", "Gateway"], ["e-bc", "B", v === 6 ? t("Last address") : "Broadcast"], ["st-dns", "", t("name in DNS")], ["st-dev", "", t("on the network")], ["st-res", "", t("reserved")], ["st-free", "", t("free")]].map(([k, l, n]) => html`<span><i class=${"ic " + k} style=${hue("blue")}>${l}</i>${n}</span>`)}${waiting().length ? ["new", "mod", "del"].map(w => html`<${Wait} w=${w}/>`) : null}</div>`;
 
 /** One address as a square. */
-const Cell = ({ x, c, bare }) => { const b = x.d.blocks[c.b]; return html`<button type="button" class=${`ic st-${c.st}${c.edge ? " e-" + c.edge : ""}${c.pool && c.st === "free" ? " pool" : ""}${c.dim ? " dim" : ""}${c.ip === x.d.at ? " here" : ""}`} style=${hue(b.net)} data-i=${c.i} aria-label=${[c.ip, role(c, x.d.v), c.name].filter(Boolean).join(" ")} onClick=${() => x.open(c)}>${bare ? "" : no(c.ip)}</button>`; };
+const Cell = ({ x, c, bare }) => { const b = x.d.blocks[c.b]; return html`<button type="button" class=${`ic st-${c.st}${c.edge ? " e-" + c.edge : ""}${c.pool && c.st === "free" ? " pool" : ""}${c.dim ? " dim" : ""}${c.ip === x.d.at ? " here" : ""}${wt(c.wait)}`} style=${hue(b.net)} data-i=${c.i} aria-label=${[c.ip, role(c, x.d.v), c.name].filter(Boolean).join(" ")} onClick=${() => x.open(c)}>${bare ? "" : no(c.ip)}</button>`; };
 const Name = ({ x, b, cls = "" }) => b.net ? html`<button type="button" class=${"link ttl " + cls} onClick=${() => x.openNet(b.net.net)}>${titleOf(b.net)}</button>` : html`<span class=${"ttl " + cls}>${t("Free block")}</span>`;
 const Make = ({ x, b }) => x.ed ? html`<${Btn} cls="s" icon="plus" onClick=${() => x.create(b.cidr)}>${t("Create a network")}</${Btn}>` : null;
 const Warn = ({ b }) => b.kind === "free" && b.used ? html`<span class="tag warn">${t("{n} in use without a network", { n: b.used })}</span>` : null;
@@ -50,8 +51,8 @@ export function Sheet({ x, blocks = x.d.blocks, short }) {
   const cols = [t("Address"), t("Name"), t("Source"), "MAC", ...own.map(k => label[k]), t("Seen")], out = [];
   const row = (c, b) => {
     const r = role(c, x.d.v), p = c.plan || {};
-    out.push(html`<tr key=${c.ip} class=${`irow ${c.edge ? "e-" + c.edge : busy(c) ? "on" : ""}${c.ip === x.d.at ? " here" : ""}`} style=${hue(b.net)} onClick=${() => x.open(c)}><th scope="row"><button type="button" class="link mono">${c.ip}</button></th>
-      <td><span class="sn">${r && html`<b>${r}</b>`}${c.name && html`<span class=${c.names?.length ? "" : "soft"}>${c.name}</span>`}${c.names?.length > 1 && html`<span class="soft">+${c.names.length - 1}</span>`}${p.state === "reserved" && html`<span class="soft">${t("reserved")}</span>`}${p.note && html`<i>${p.note}</i>`}</span></td>
+    out.push(html`<tr key=${c.ip} class=${`irow ${c.edge ? "e-" + c.edge : busy(c) ? "on" : ""}${c.ip === x.d.at ? " here" : ""}${wt(c.wait)}`} style=${hue(b.net)} onClick=${() => x.open(c)}><th scope="row"><button type="button" class="link mono">${c.ip}</button></th>
+      <td><span class="sn">${r && html`<b>${r}</b>`}${c.name && html`<span class=${(c.names?.length ? "" : "soft") + (c.struck ? " gonex" : "")}>${c.name}</span>`}${c.wait === "mod" && c.gone.map(n => n !== c.name && html`<s class="soft">${n}</s>`)}${c.wait && html`<${Wait} w=${c.wait}/>`}${c.names?.length > 1 && html`<span class="soft">+${c.names.length - 1}</span>`}${p.state === "reserved" && html`<span class="soft">${t("reserved")}</span>`}${p.note && html`<i>${p.note}</i>`}</span></td>
       <td>${src(c)}</td><td class="mono">${c.mac || ""}</td>${own.map(k => html`<td>${p[k]}</td>`)}<td class="nw">${c.mac ? c.online ? html`<i class="dot on"></i> ${t("online")}` : c.last ? ago(utc(c.last)) : t("offline") : ""}</td></tr>`);
   };
   const band = b => {
@@ -76,7 +77,7 @@ export function Sheet({ x, blocks = x.d.blocks, short }) {
 
 // ------------------------------------------------------------ 2 map with a list of networks
 const Square = ({ x, small }) => html`<div class=${"sq16" + (small ? " sm" : "")} style=${`--k:${Math.min(16, x.d.cells.length)}`}>${x.d.cells.map(c => html`<${Cell} key=${c.i} x=${x} c=${c}/>`)}</div>`;
-const Bit = ({ x, c }) => html`<button type="button" class=${`bit st-${c.st}${c.edge ? " e-" + c.edge : ""}${c.ip === x.d.at ? " here" : ""}`} data-i=${c.i} onClick=${() => x.open(c)}><b class="mono">${tail(c.ip)}</b><span class="cut grow">${c.name || role(c, x.d.v) || c.mac}</span>${c.edge ? c.name && html`<em>${role(c, x.d.v)}</em>` : html`<em>${c.st === "dns" ? "DNS" : c.dhcp === "static" ? t("reservation") : c.dhcp ? "DHCP" : c.plan?.state === "reserved" ? t("reserved") : ""}</em>`}</button>`;
+const Bit = ({ x, c }) => html`<button type="button" class=${`bit st-${c.st}${c.edge ? " e-" + c.edge : ""}${c.ip === x.d.at ? " here" : ""}${wt(c.wait)}`} data-i=${c.i} onClick=${() => x.open(c)}><b class="mono">${tail(c.ip)}</b>${c.wait && html`<${Wait} w=${c.wait} short/>`}<span class=${"cut grow" + (c.struck ? " gonex" : "")}>${c.name || role(c, x.d.v) || c.mac}</span>${c.edge ? c.name && html`<em>${role(c, x.d.v)}</em>` : html`<em>${c.st === "dns" ? "DNS" : c.dhcp === "static" ? t("reservation") : c.dhcp ? "DHCP" : c.plan?.state === "reserved" ? t("reserved") : ""}</em>`}</button>`;
 const Side = ({ x }) => html`<ul class="panel iside">${x.d.blocks.map(b => html`<li key=${b.cidr} class=${b.kind === "free" ? "none" : ""} style=${hue(b.net)}><i class="sw"></i><div class="grow"><div class="row between"><${Name} x=${x} b=${b} cls="cut"/><span class="mono small">${cidrOf(b)}</span></div><div class="row small dim">${b.net ? html`<span class="nw">${under(b.net) || used(b)}</span><${Use} b=${b}/>` : html`<span class="nw">${t("{n} addresses", { n: b.n })}</span><${Warn} b=${b}/><span class="grow"></span><${Make} x=${x} b=${b}/>`}</div></div></li>`)}</ul>`;
 /** What is used in a network that is not divided, next to its map. */
 const InUse = ({ x }) => { const l = x.d.cells.filter(c => !c.dim && (busy(c) || c.edge)); return html`<section class="panel inuse" style=${hue(x.d.blocks[0].net)}><div class="ph"><h2>${t("In use")}</h2><span class="small dim">${x.d.blocks[0].used}</span></div>${l.length ? html`<ul>${l.map(c => html`<li key=${c.ip}><${Bit} x=${x} c=${c}/></li>`)}</ul>` : html`<${Empty}>${t("Nothing matches.")}</${Empty}>`}</section>`; };

@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo, useRef, Ico, Btn, Type, Field, In, 
 import { t, tn, lang, dt, ago, nf } from "./i18n.js";
 import { AddressGrid, Legend, NetGrid, NetGrid6, Map6, net6 } from "./map.js";
 import { openHost, S, api, set, go, can, ops, stage, unstage, refresh, draftCount, clearDraft, draftRequest, zoneOf, relName, checkDrift } from "./state.js";
+import { mapNow } from "./pending.js";
 import { FAMILIES, family, RR, rrInfo } from "./rr.js";
 import { openEditor } from "./editor.js";
 import { askDelete } from "./remove.js";
@@ -44,7 +45,7 @@ function Traffic() {
 export function Overview() {
   const s = useApi(() => Promise.all([api("/overview"), api("/ipmap")]).then(([o, m]) => ({ ...o, ...m })), [S.rev]), sec = useApi(() => api("/secondaries"), [S.rev]), hl = useApi(() => api("/health"), [S.rev]);
   return html`<${State} s=${s}>${() => {
-    const { info: i, zones, changes, nets, nets6 } = s.data, own = zones.filter(z => !z.builtin && z.type === "master"), recs = own.reduce((n, z) => n + z.records, 0), f = hl.data?.findings.filter(x => x.level !== "info") || [];
+    const { info: i, zones, changes } = s.data, { nets, nets6 } = mapNow(s.data), own = zones.filter(z => !z.builtin && z.type === "master"), recs = own.reduce((n, z) => n + z.records, 0), f = hl.data?.findings.filter(x => x.level !== "info") || [];
     const rows = sec.data?.zones || [], servers = [...new Set(rows.flatMap(z => Object.keys(z.secondaries)))];
     return html`<div class="head"><div><h1>${i.running ? t("{h} is answering", { h: i.hostname }) : t("BIND is not running")}</h1><p>${tn(own.length, "zone")}, ${tn(recs, "record")}${i.running ? html`. ${t("BIND {v}, running for {d}.", { v: i.version?.match(/[\d.]+/)?.[0] || "", d: ago(i.boot_time, true) })}` : html`. <span class="bad">${i.error || i.raw}</span>`}</p></div>
       ${can("editor") && html`<div class="row"><${Btn} kind="primary" icon="plus" onClick=${() => openEditor({})}>${t("New record")}</${Btn}></div>`}</div>
@@ -106,7 +107,7 @@ function NewZone({ close }) {
       <${Field} label=${t("Zone settings")} hint=${like && t("Copied from {z}, one per line.", { z: like.name })}><${Area} mono rows="6" v=${optl ?? ""} set=${so}/></${Field}>`}${err && html`<${Note} kind="bad"><p>${err}</p></${Note}>`}</${Layer}>`;
 }
 
-const displayRecs = (z, items) => { // merges the draft into the stored items
+export const displayRecs = (z, items) => { // merges the draft into the stored items
   const d = ops(z.id), by = new Map(d.filter(o => o.id).map(o => [o.id, o])), out = []; let last = "";
   for (const i of items) { if (i.kind !== "record") { out.push(i); continue; } const o = by.get(i.id), disp = relShow(i, z); out.push({ ...i, dispName: disp, ...(o?.op === "update" ? { ...o, was: i, dispName: o.name ?? disp, state: "mod" } : {}), ...(o?.op === "delete" ? { state: "del" } : {}), same: i.fqdn === last }); last = i.fqdn; }
   return { out, add: d.filter(o => o.op === "add").map(o => ({ ...o, kind: "record", dispName: o.name, state: "new", fqdn: "" })) };
@@ -215,7 +216,7 @@ function Finding({ x, small, bare }) {
 }
 export function Health() {
   const s = useApi(() => api("/health"), [S.rev]);
-  return html`<div class="head"><div><h1>${t("Zone check")}</h1><p>${S.dhcp?.devices.length ? t("Compares records across all zones and with the network. Fixes go to the draft, nothing changes until you publish.") : t("Compares records across all zones. Fixes go to the draft, nothing changes until you publish.")}</p></div></div><${State} s=${s}>${() => { const l = s.data.findings, g = {}; l.forEach(x => (g[x.code] ||= []).push(x)); if (!l.length) return html`<${Note} kind="good"><p>${t("No problems found in the zones.")}</p></${Note}>`;
+  return html`<div class="head"><div><h1>${t("Zone check")}</h1><p>${S.dhcp?.devices.length ? t("Compares records across all zones and with the network. Fixes go to the draft, nothing changes until you publish.") : t("Compares records across all zones. Fixes go to the draft, nothing changes until you publish.")}</p></div></div>${draftCount() ? html`<${Note} icon="info"><p>${t("This check reads published records. Changes waiting in the draft are not in it yet.")}</p></${Note}>` : null}<${State} s=${s}>${() => { const l = s.data.findings, g = {}; l.forEach(x => (g[x.code] ||= []).push(x)); if (!l.length) return html`<${Note} kind="good"><p>${t("No problems found in the zones.")}</p></${Note}>`;
     return Object.entries(g).map(([k, v]) => html`<section class="panel" key=${k}><div class="ph"><h2>${FIND(v[0])[0]} <span class="faint num">${v.length}</span></h2>${v.length > 1 && v[0].fix && can("editor") && html`<${Btn} cls="s" icon="wand-sparkles" onClick=${() => { v.forEach(x => x.fix.ops.forEach(o => { if (!ops(x.fix.zone_id).some(p => o.id ? p.id === o.id : p.name === o.name && p.rtype === o.rtype)) stage(x.fix.zone_id, o); })); toast(t("Added to the draft")); }}>${t("Fix all")}</${Btn}>`}</div>${v.map((x, i) => html`<${Finding} x=${x} bare key=${i}/>`)}</section>`); }}</${State}>`;
 }
 

@@ -2,11 +2,12 @@
 import { PlanBox } from "./ipam.js";
 import { html, useState, useEffect, useRef, Ico, Btn, Type, In, Sel, Layer, Note, Load, confirm, toast, fail } from "./ui.js";
 import { t, ago, nf } from "./i18n.js";
-import { S, api, set, can, go, stage, zoneOf, relName, draftRequest, clearDraft, refresh, loadDhcp } from "./state.js";
+import { S, api, set, can, go, openHost, stage, unstage, zoneOf, relName, draftRequest, clearDraft, refresh, loadDhcp } from "./state.js";
 import { reverseName, ip6 } from "./rr.js";
 import { segText, utc, labelOf, big6, str6 } from "./network.js";
 import { split6 } from "./map.js";
 import { openReview } from "./review.js";
+import { Wait, low, mapNow, waiting, wt } from "./pending.js";
 
 const same = (a, b) => (a || "").replace(/\.$/, "").toLowerCase() === (b || "").replace(/\.$/, "").toLowerCase();
 const canon = ip => { try { return ip6(ip) ? new URL(`http://[${ip}]/`).hostname.slice(1, -1) : ip.trim(); } catch { return ip; } };
@@ -18,12 +19,12 @@ export function withDraft(d) {
   const rn = reverseName(d.ip), rec = d.records.map(r => ({ ...r })), ptr = d.ptr.map(r => ({ ...r }));
   for (const [zid, l] of Object.entries(S.draft)) for (const o of l) {
     const z = S.zones.find(x => x.id === +zid); if (!z) continue; const list = o.rtype === "PTR" ? ptr : rec, old = o.id && [...rec, ...ptr].find(r => r.id === o.id);
-    if (o.op === "delete") { if (old) old.gone = true; continue; }
+    if (o.op === "delete") { if (old) old.gone = "del"; continue; }
     if (o.rtype !== "PTR" && o.rtype !== "A" && o.rtype !== "AAAA") continue;
     const here = o.rtype === "PTR" ? same(full(o.name, z.name), rn) : canon(o.rdata) === d.ip, row = { ...o, name: o.name, zone_id: z.id, zone: z.name, fqdn: full(o.name, z.name), draft: true };
-    if (old) { if (here) Object.assign(old, row); else old.gone = true; } else if (here) list.push(row);
+    if (old) { if (here) Object.assign(old, row); else old.gone = "mod"; } else if (here) list.push(row);
   }
-  return { ...d, records: rec.filter(r => !r.gone), ptr: ptr.filter(r => !r.gone) };
+  return { ...d, records: rec.filter(r => !r.gone), ptr: ptr.filter(r => !r.gone), away: [...rec, ...ptr].filter(r => r.gone) };
 }
 export function useAddress(ip) {
   const [d, sd] = useState(null), now = useRef(ip); now.current = ip;
@@ -39,15 +40,15 @@ export const publishDraft = () => openReview({ request: draftRequest(), done: ()
 // ------------------------------------------------------------------ neighbours
 /** Nearby addresses in the colours of the address map; a click moves there. */
 function Strip({ ip, move }) {
-  const [m, sm] = useState(null); useEffect(() => { api("/ipmap").then(sm, () => { }); }, [S.rev]);
+  const [raw, sm] = useState(null), m = mapNow(raw); useEffect(() => { api("/ipmap").then(sm, () => { }); }, [S.rev]);
   let cells = [];
   if (m && !ip.includes(":")) {
     const p = ip.split("."), i = +p.pop(), net = p.join("."), n = m.nets.find(x => x.net === net) || { hosts: {} }, from = Math.max(1, Math.min(i - 7, 240));
-    for (let k = from; k < from + 15; k++) { const h = n.hosts[k], x = n.dhcp?.leases[k] || n.dhcp?.arp[k]; cells.push({ ip: `${net}.${k}`, l: k, c: h ? h.a.length && h.ptr.length ? "full" : "half" : x ? "lent" : "", n: h ? bare(h.a[0]?.name || h.ptr[0]?.name || "").split(".")[0] : n.dhcp?.leases[k]?.host || n.dhcp?.arp[k]?.name || t("free") }); }
+    for (let k = from; k < from + 15; k++) { const h = n.hosts[k], x = n.dhcp?.leases[k] || n.dhcp?.arp[k]; cells.push({ ip: `${net}.${k}`, l: k, c: (h && h.wait !== "del" ? h.a.length && h.ptr.length ? "full" : "half" : x ? "lent" : "") + wt(h?.wait), n: h?.wait === "del" ? t("will be deleted") : h ? bare(h.a[0]?.name || h.ptr[0]?.name || "").split(".")[0] : n.dhcp?.leases[k]?.host || n.dhcp?.arp[k]?.name || t("free") }); }
   } else if (m) {
     const v = big6(ip), net = str6(v >> 64n << 64n), hosts = m.nets6.find(x => x.net === net)?.hosts || [], by = new Map(hosts.map(h => [h.ip, h])), sec = v >> 8n << 8n, last = Number(v & 255n), from = Math.max(0, Math.min(last - 5, 245));
     const near = split6({ hosts }).alone.some(h => h.ip === ip) ? hosts.slice(Math.max(0, Math.min(hosts.findIndex(h => h.ip === ip) - 5, hosts.length - 11))).slice(0, 11).map(h => h.ip) : [...Array(11).keys()].map(k => str6(sec + BigInt(from + k)));
-    cells = near.map(x => { const h = by.get(x); return { ip: x, l: ":" + (x.split(":").pop() || "0"), c: !h ? "" : h.a.length && h.ptr.length ? "full" : h.a.length || h.ptr.length ? "half" : "lent", n: bare(h?.a[0]?.name || h?.ptr[0]?.name || h?.dev?.name || "").split(".")[0] || t("free") }; });
+    cells = near.map(x => { const h = by.get(x); return { ip: x, l: ":" + (x.split(":").pop() || "0"), c: (!h ? "" : h.a.length && h.ptr.length ? "full" : h.a.length || h.ptr.length ? "half" : h.dev ? "lent" : "") + wt(h?.wait), n: bare(h?.a[0]?.name || h?.ptr[0]?.name || h?.dev?.name || "").split(".")[0] || t("free") }; });
   }
   return html`<nav class="strip" aria-label=${t("Nearby addresses")}>${cells.map(c => html`<button type="button" key=${c.ip} class=${"addr " + c.c + (c.ip === ip ? " here" : "")} aria-current=${c.ip === ip ? "true" : undefined} title=${`${c.ip}\n${c.n}`} onClick=${() => c.ip !== ip && move(c.ip)}>${c.l}</button>`)}</nav>`;
 }
@@ -59,12 +60,15 @@ export function HostSheet({ ip, name, close }) {
   const guard = async f => { if (dirty.current && !await confirm({ title: t("Leave without saving?"), text: t("The changes you made here are not in the draft yet."), yes: t("Leave"), danger: true })) return; dirty.current = false; f(); };
   const move = x => guard(() => set({ host: { ...S.host, ip: x, name: "" } })), shut = then => guard(() => { close(); if (typeof then === "function") then(); });
   if (!d || d.error) return html`<${Layer} kind="drawer" cls="host" title=${ip} close=${close}>${d?.error ? html`<${Note} kind="bad"><p>${d.error}</p></${Note}>` : html`<${Load}/>`}</${Layer}>`;
-  return html`<${Sheet} key=${ip + S.rev} d=${withDraft(d)} preset=${name} close=${close} shut=${shut} move=${move} dirty=${dirty}/>`;
+  return html`<${Sheet} key=${ip + S.rev + (S.host?.k || "")} undo=${x => guard(() => { unstage(x.zone_id, x); openHost(ip); })} d=${withDraft(d)} preset=${name} close=${close} shut=${shut} move=${move} dirty=${dirty}/>`;
 }
+/** Marks something the draft deletes or changes. */
+const leaving = f => waiting().some(p => p.gone && f(p)) ? "wt-del" : "";
 const badTtl = x => x && !/^(\d+[smhdw]?)+$/i.test(x), badName = x => /[\s;()"]/.test(x);
 const Name = ({ fq, zone }) => { const f = bare(fq), z = "." + zone; return html`<span class="mono fq">${zone && f.toLowerCase().endsWith(z.toLowerCase()) ? html`<b>${f.slice(0, -z.length)}</b><span class="faint">${f.slice(-z.length)}</span>` : html`<b>${f}</b>`}</span>`; };
 
-function Sheet({ d, preset, close, shut, move, dirty }) {
+function Sheet({ d, preset, close, shut, move, dirty, undo }) {
+  const Away = ({ x }) => html`<div class="nr wt-del"><${Type} v=${x.rtype}/><div class="nv nmx"><${Name} fq=${x.rtype === "PTR" ? x.rdata : full(x.name, x.zone)} zone=${x.zone}/></div><span class="nt small"><${Wait} w=${x.gone}/></span>${can("editor") && html`<span class="na"><${Btn} kind="quiet" cls="s sq" icon="undo-2" label=${t("Undo")} onClick=${() => undo(x)}/></span>`}</div>`, awayA = d.away.filter(x => x.rtype !== "PTR"), awayP = d.away.filter(x => x.rtype === "PTR");
   const toMap = () => shut(() => go(`/addresses/${d.ip.includes(":") ? str6(big6(d.ip) >> 64n << 64n) : d.ip.replace(/\.\d+$/, "")}?at=${d.ip}`));
   const forget = async () => await confirm({ title: t("Forget {x}?", { x: dv.title_text === d.ip ? d.ip : `${dv.title_text} (${d.ip})` }), text: t("The address will be shown as free. DNS, MikroTik and the IP plan stay as they are. The device comes back when a scan finds it again."), yes: t("Forget this device"), danger: true }) && shut(async () => { try { await api("/scan/forget", { ip: d.ip }); toast(t("{ip} was forgotten", { ip: d.ip })); set({ rev: S.rev + 1 }); loadDhcp(); } catch (e) { fail(e); } });
   const ed = can("editor"), six = d.ip.includes(":"), A = six ? "AAAA" : "A", dv = d.device, ls = d.lease, rz = d.reverse, zones = S.zones.filter(z => z.type === "master" && !z.builtin && z.file_id && !z.name.endsWith(".arpa"));
@@ -101,21 +105,21 @@ function Sheet({ d, preset, close, shut, move, dirty }) {
   return html`<${Layer} kind="drawer" cls="host" close=${shut}>
     <div class="hh"><div class="row between"><div class="hip"><h2>${d.ip}</h2><p class="small dim">${segText(d.segments) && html`<b>${segText(d.segments)}</b>`}${dv ? html`<span class="st"><i class=${"dot" + (dv.online ? " on" : "")}></i>${dv.online ? t("online") : dv.last ? t("Last seen {d}", { d: ago(utc(dv.last)) }) : t("not seen yet")}</span>` : null}</p></div><span class="row"><${Btn} kind="quiet" cls="sq" icon="grid-3x3" label=${t("Show in the address map")} onClick=${toMap}/><${Btn} kind="quiet" cls="sq" icon="x" label=${t("Close")} onClick=${shut}/></span></div><${Strip} ip=${d.ip} move=${move}/></div>
     <div class="ob">
-      ${!used ? html`<p class="hs"><${Ico} n="info"/>${dv && !dv.online && !ls ? dv.last ? t("Nothing answers here now, last seen {d}. DNS does not know the address.", { d: ago(utc(dv.last)) }) : t("Nothing answers here now and DNS does not know the address.") : dv || ls ? t("The address is in use, but DNS does not know it.") : d.pool ? t("Free, but in a DHCP range, so the router may give it to another device.") : t("This address is free.")}</p>` : null}
-      ${rows.length || ptrs.length ? html`<section class="rs a"><div class="rh"><div><h3>${t("Names that lead to this address")}</h3><p class="small dim">${t("Who asks for the name gets {ip}.", { ip: d.ip })}</p></div>${ed && html`<${Btn} cls="s" icon="plus" onClick=${() => add("", true)}>${t("Add a name")}</${Btn}>`}</div>
-        <div class="names">${rows.map(x => { const e = !x.del && errA(x), back = isP(fq(x)), nm = bare(fq(x)); return html`<div key=${x.k} class=${"nr" + (x.del ? " gone" : "") + (x.open && !x.del ? " open" : "")}><${Type} v=${A}/>
+      ${!used ? html`<p class="hs"><${Ico} n="info"/>${dv && !dv.online && !ls ? dv.last ? t("Nothing answers here now, last seen {d}. DNS does not know the address.", { d: ago(utc(dv.last)) }) : t("Nothing answers here now and DNS does not know the address.") : dv || ls ? t("The address is in use, but DNS does not know it.") : d.pool ? t("Free, but in a DHCP range, so the router may give it to another device.") : d.away.length ? t("The address will be free after you publish.") : t("This address is free.")}</p>` : null}
+      ${rows.length || ptrs.length || d.away.length ? html`<section class="rs a"><div class="rh"><div><h3>${t("Names that lead to this address")}</h3><p class="small dim">${t("Who asks for the name gets {ip}.", { ip: d.ip })}</p></div>${ed && html`<${Btn} cls="s" icon="plus" onClick=${() => add("", true)}>${t("Add a name")}</${Btn}>`}</div>
+        <div class="names">${rows.map(x => { const e = !x.del && errA(x), back = isP(fq(x)), nm = bare(fq(x)); return html`<div key=${x.k} class=${"nr" + (x.del ? " gone" : "") + (x.draft && !x.del ? wt(x.key ? "new" : "mod") : "") + (x.open && !x.del ? " open" : "")}><${Type} v=${A}/>
           ${x.open && !x.del ? html`<div class="ne"><div class="nz"><${In} mono v=${x.name} set=${v => up(sr, x.k, { name: v })} aria-label=${t("Name")} aria-invalid=${e ? "true" : undefined}/><span class="sfx mono">.${x.zone}</span></div><div class="nx"><label><span>TTL</span><${In} v=${x.ttl} set=${v => up(sr, x.k, { ttl: v })} placeholder=${t("zone default")}/></label><label class="grow"><span>${t("Comment")}</span><${In} v=${x.comment} set=${v => up(sr, x.k, { comment: v })}/></label></div><${Err} e=${e}/></div>`
             : html`<div class="nv"><${Name} fq=${nm} zone=${x.zone}/>${x.comment && html`<span class="small dim cut">${x.comment}</span>`}</div>`}
-          <span class="nt small faint">${x.del ? t("will be deleted") : chA(x) || x.draft ? t("changed") : x.ttl && !x.open ? `TTL ${x.ttl}` : ""}${!x.del && !x.open && ed && rz && !back && html`<${Btn} kind="quiet" cls="s" icon="plus" label=${t("Add a PTR record to {x}", { x: nm })} onClick=${() => sn(l => [...l, { ...form(nm + ".", false, true), zid: 0, quick: true }])}>PTR</${Btn}>`}</span>
+          <span class="nt small faint">${x.del ? t("will be deleted") : chA(x) ? t("changed") : x.draft ? html`<${Wait} w=${x.key ? "new" : "mod"}/>` : x.ttl && !x.open ? `TTL ${x.ttl}` : ""}${!x.del && !x.open && ed && rz && !back && html`<${Btn} kind="quiet" cls="s" icon="plus" label=${t("Add a PTR record to {x}", { x: nm })} onClick=${() => sn(l => [...l, { ...form(nm + ".", false, true), zid: 0, quick: true }])}>PTR</${Btn}>`}</span>
           <${Acts} x=${x} set=${sr} name=${nm} dead=${x.del} kill=${() => up(sr, x.k, { del: true, open: false })} back=${() => up(sr, x.k, { del: false })}/></div>`; })}
-          ${!rows.length && html`<p class="nr0 dim">${t("No name leads here.")}</p>`}</div></section>
+          ${awayA.map(x => html`<${Away} key=${"a" + x.id} x=${x}/>`)}${!rows.length && !awayA.length && html`<p class="nr0 dim">${t("No name leads here.")}</p>`}</div></section>
       <section class="rs p"><div class="rh"><div><h3>${t("What the address translates back to")}</h3><p class="small dim">${t("Who asks about {ip} gets this name. There can be more of them.", { ip: d.ip })}</p></div>${ed && rz && html`<${Btn} cls="s" icon="plus" onClick=${() => add("", false, true)}>${t("Add a PTR record")}</${Btn}>`}</div>
-        <div class="names">${ptrs.map(p => { const g = gone(p), e = !g && errP(p), to = goal(p), lost = !g && to && !isA(to); return html`<div key=${p.k} class=${"nr" + (g ? " gone" : "") + (p.open && !g ? " open" : "")}><${Type} v="PTR"/>
+        <div class="names">${ptrs.map(p => { const g = gone(p), e = !g && errP(p), to = goal(p), lost = !g && to && !isA(to); return html`<div key=${p.k} class=${"nr" + (g ? " gone" : "") + (p.draft && !g ? wt(p.key ? "new" : "mod") : "") + (p.open && !g ? " open" : "")}><${Type} v="PTR"/>
           ${p.open && !g ? html`<div class="ne"><div class="nz"><${In} mono v=${to} set=${v => up(sp, p.k, { text: bare(v.trim()), link: 0 })} aria-label=${t("Full name")} aria-invalid=${e ? "true" : undefined}/></div>${live.filter(x => !isP(fq(x))).length ? html`<div class="row wrap">${live.filter(x => !isP(fq(x))).map(x => html`<button type="button" class="btn s mono" key=${x.k} onClick=${() => up(sp, p.k, { text: bare(fq(x)), link: x.k })}>${bare(fq(x))}</button>`)}</div>` : null}<${Err} e=${e}/></div>`
             : html`<div class="nv"><${Name} fq=${to || "?"} zone=${zoneOf(to)?.name}/>${lost && html`<span class="small warn">${t("This name does not lead to {ip}.", { ip: d.ip })}</span>`}</div>`}
-          <span class="nt small faint">${g ? p.del ? t("will be deleted") : t("deleted with the name") : chP(p) || p.draft ? p.link && chP(p) ? t("changes with the name") : t("changed") : ""}${lost && !p.open && ed && zoneOf(to) && !zoneOf(to).name.endsWith(".arpa") && html`<${Btn} kind="quiet" cls="s" icon="plus" label=${t("Add a record {x} to {y}", { x: A, y: to })} onClick=${() => sn(l => [...l, { ...form(to + ".", true, false), zid: 0, quick: true, ptr: false }])}>${A}</${Btn}>`}</span>
+          <span class="nt small faint">${g ? p.del ? t("will be deleted") : t("deleted with the name") : chP(p) ? p.link ? t("changes with the name") : t("changed") : p.draft ? html`<${Wait} w=${p.key ? "new" : "mod"}/>` : ""}${lost && !p.open && ed && zoneOf(to) && !zoneOf(to).name.endsWith(".arpa") && html`<${Btn} kind="quiet" cls="s" icon="plus" label=${t("Add a record {x} to {y}", { x: A, y: to })} onClick=${() => sn(l => [...l, { ...form(to + ".", true, false), zid: 0, quick: true, ptr: false }])}>${A}</${Btn}>`}</span>
           <${Acts} x=${p} set=${sp} name=${"PTR " + to} dead=${g} kill=${() => up(sp, p.k, { del: true, open: false })} back=${() => up(sp, p.k, { del: false })}/></div>`; })}
-          ${!ptrs.length && html`<p class="nr0 dim">${rz ? t("There is no PTR record.") : t("There is no reverse zone for this network, so no reverse record is possible.")}</p>`}</div></section>` : null}
+          ${awayP.map(x => html`<${Away} key=${"a" + x.id} x=${x}/>`)}${!ptrs.length && !awayP.length && html`<p class="nr0 dim">${rz ? t("There is no PTR record.") : t("There is no reverse zone for this network, so no reverse record is possible.")}</p>`}</div></section>` : null}
       ${news.map(f => { const n = nf1(f), e = errN(f), nm = n ? bare(n) : ""; if (f.quick) return html`<div class="form quick" key=${f.k}><span class="tag good">${t("new")}</span><${Type} v=${f.a ? A : "PTR"}/><span class="mono small grow">${f.a ? `${nm} → ${d.ip}` : `${d.ip} → ${nm}`}</span><${Btn} kind="quiet" cls="s sq" icon="x" label=${t("Remove")} onClick=${() => sn(l => l.filter(x => x.k !== f.k))}/>${e && html`<${Err} e=${e}/>`}</div>`;
         return html`<section class="form" key=${f.k}><div class="row between"><h3>${!f.a && f.ptr ? t("New PTR record") : used || news.length > 1 ? t("New name") : t("Use this address")}</h3>${(used || news.length > 1) && html`<${Btn} kind="quiet" cls="s sq" icon="x" label=${t("Remove")} onClick=${() => sn(l => l.filter(x => x.k !== f.k))}/>`}</div>
           <div class="nz"><${In} mono v=${f.name} set=${v => up(sn, f.k, { name: v })} aria-label=${t("Name")} placeholder=${t("name, for example printer")} data-focus="1" aria-invalid=${e ? "true" : undefined}/><${Sel} aria-label=${t("Zone")} v=${f.zid} set=${v => up(sn, f.k, { zid: +v })} opts=${[...zones.map(z => [z.id, "." + z.name]), [0, t("full name")]]}/></div>
@@ -126,8 +130,8 @@ function Sheet({ d, preset, close, shut, move, dirty }) {
       ${ed && !used && news.some(f => f.name.trim()) ? html`<div><${Btn} icon="plus" onClick=${() => add("", true)}>${t("Add another name")}</${Btn}></div>` : null}
       <${PlanBox} d=${d} move=${x => shut(() => go(x))}/>
       ${kv.length ? html`<section><h3>${t("On the network")}</h3><dl class="kv hk">${kv.map(([a, b]) => html`<dt>${a}</dt><dd>${b}</dd>`)}</dl>${ed && dv && !dv.online && !ls && dv.via.join() === "scan" ? html`<div class="row wrap"><${Btn} cls="s" icon="trash-2" onClick=${forget}>${t("Forget this device")}</${Btn}><span class="small dim grow">${t("Only an earlier scan knows it. It comes back when it answers again.")}</span></div>` : null}</section>` : null}
-      ${d.others.length ? html`<section><h3>${t("Other addresses of the same names and device")}</h3><div class="hc">${d.others.map(o => html`<button type="button" key=${o.ip + o.name} onClick=${() => move(o.ip)}><${Type} v=${o.ip.includes(":") ? "AAAA" : "A"}/><span class="mono">${o.ip}</span><span class="small dim cut">${o.name}</span><${Ico} n="chevron-right" cls="faint"/></button>`)}</div></section>` : null}
-      ${d.refs.length ? html`<section><h3>${t("Records that depend on these names")}</h3><div class="hc">${d.refs.map(x => html`<a href=${"/zones/" + x.zone_id} key=${x.rtype + x.name + x.target} onClick=${() => close()}><${Type} v=${x.rtype}/><span class="mono">${x.name}</span><span class="small dim cut">${x.target.split(".")[0]}</span><${Ico} n="chevron-right" cls="faint"/></a>`)}</div>${rows.some(x => (x.del || x.name.trim() !== x.was.name) && d.refs.some(y => same(y.target, full(x.was.name, x.zone)))) && html`<${Note} icon="triangle-alert"><p>${t("You are removing or renaming a name that these records use. Change them too.")}</p></${Note}>`}</section>` : null}
+      ${d.others.length ? html`<section><h3>${t("Other addresses of the same names and device")}</h3><div class="hc">${d.others.map(o => html`<button type="button" key=${o.ip + o.name} class=${leaving(p => !p.ptr && p.ip === o.ip && low(p.name) === low(o.name))} onClick=${() => move(o.ip)}><${Type} v=${o.ip.includes(":") ? "AAAA" : "A"}/><span class="mono nmx">${o.ip}</span><span class="small dim cut">${o.name}</span><${Ico} n="chevron-right" cls="faint"/></button>`)}</div></section>` : null}
+      ${d.refs.length ? html`<section><h3>${t("Records that depend on these names")}</h3><div class="hc">${d.refs.map(x => html`<a href=${"/zones/" + x.zone_id} key=${x.rtype + x.name + x.target} class=${leaving(p => p.rtype === x.rtype && low(p.fqdn) === low(x.name))} onClick=${() => close()}><${Type} v=${x.rtype}/><span class="mono">${x.name}</span><span class="small dim cut">${x.target.split(".")[0]}</span><${Ico} n="chevron-right" cls="faint"/></a>`)}</div>${rows.some(x => (x.del || x.name.trim() !== x.was.name) && d.refs.some(y => same(y.target, full(x.was.name, x.zone)))) && html`<${Note} icon="triangle-alert"><p>${t("You are removing or renaming a name that these records use. Change them too.")}</p></${Note}>`}</section>` : null}
     </div>
     ${ed && html`<div class="of"><span class="grow">${n && !offered ? t("Changes: {n}", { n }) : t("Nothing changes until you publish.")}</span><${Btn} disabled=${!n || bad} onClick=${() => save(false)}>${t("Save to draft")}</${Btn}><${Btn} kind="primary" disabled=${!n || bad} onClick=${() => save(true)}>${t("Review and publish")}</${Btn}></div>`}</${Layer}>`;
 }
